@@ -138,5 +138,26 @@
     "expected_skill": null,
     "case": null,
     "source": "합성: 일반 회귀 (holdout)"
+  },
+  {
+    "id": "redesign-review-multi-axis",
+    "query": "별도 세션에서 몇 가지 테스트했는데 개선이 필요해 보인다. 검토·분석·설계하여 제안, 보고하라.\n\n- 설치 단계에서 필요한 프롬프트 입력을 요구하는데 그냥 텍스트가 있는 링크를 제공하는 식으로 더 간결하고 DX 높게 하고 싶다. 패널 조작을 프롬프트로 했는데 브라우저 자동화를 사용하는 것 같다. 뭔가 비효율적인 방식으로 느껴진다.\n- MCP가 많이 사용되는데 컨텍스트 소비를 불필요하게 유발하는 건 아닌지, 실용적인 정리가 필요한 건 아닌지 의심이 된다. 전반적인 통신이나 아키텍처, 레이어 등도 점검해서 좀 더 실용적이고 가벼워도 되는 건 없는지 점검해 볼 필요가 있다. 편향이 있는 구현자 대신 점검하는 게 좋아 보인다.\n- 요소가 많고 텍스트 위주고 직관적이지 않다. 비록 개발·디자인 협업용 패널이지만 높은 수준의 사용자를 위한 UI/UX, 사용성, 불필요한 인지를 줄이는 고려가 전혀 안 되어 있는 것 같다.",
+    "expected_skill": "isolate-explore",
+    "case": "existing-impl-redesign-review",
+    "source": "실제 입력 (익명화)"
+  },
+  {
+    "id": "arch-efficiency-audit-no-bias-word",
+    "query": "지금 도구가 MCP 호출이랑 중간 레이어가 너무 많아서 컨텍스트 소비랑 지연이 큰 것 같아. 전체 통신 구조랑 아키텍처를 점검해서 불필요하게 무거운 부분과 더 가벼운 대안을 분석해 제안해줘.",
+    "expected_skill": "isolate-explore",
+    "case": "existing-impl-redesign-review",
+    "source": "합성: '제3자/편향' 표현 없는 기존 구조·효율 점검 및 경량화 설계 제안"
+  },
+  {
+    "id": "simple-arch-explain",
+    "query": "현재 이 프로젝트의 MCP 서버랑 클라이언트 통신 레이어가 어떤 파일들로 나뉘어 있고 어떤 순서로 호출되는지 정리해서 설명해줘.",
+    "expected_skill": null,
+    "case": "existing-impl-redesign-review",
+    "source": "합성: 개선·설계 의도 없는 단순 구조 설명 질문 (isolate-explore 과발동 방지)"
   }
 ]
