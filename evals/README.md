@@ -1,7 +1,7 @@
 # evals
 
 실제 실패 사례를 모아 스킬을 개선하고 회귀를 막는다.
-사례 유형은 `trigger`(미발동·과발동·오발동)와 `behavior`(로드 후 본문 제약 위반·무효 지침)로 나누되, 현재 자동 평가는 **트리거(`description`)**부터 운영한다.
+사례 유형은 `trigger`(미발동·과발동·오발동)와 `behavior`(로드 후 본문 제약 위반·무효 지침)로 나누며, 각각의 자동 평가 도구를 둔다.
 
 > [!IMPORTANT]
 > 첫 턴 발동 문제는 바깥 장치(훅·앱 프롬프트) 대신 **`description`만으로** 고친다(플랫폼 중립).
@@ -14,6 +14,7 @@
 | [`cases/<id>.md`](cases/) | 실패 사례 1건 (기대·실제·가설까지만 기록, 해결책은 평가로 선택) |
 | [`rubric.md`](rubric.md) | `description` 기본 가드레일(G1~G2)과 사례 점검 항목 |
 | [`trigger/queries.json`](trigger/queries.json) | 3개 스킬 공용 문항 풀 (`expected_skill`: 스킬명 또는 `null`) |
+| [`behavior/`](behavior/README.md) | 로드 후 금지선·연쇄 스위치·출력 규격을 검증하는 행동 평가 (`claude plugin eval`, 5개 케이스) |
 
 > 사례 추가 시 익명화·경계·승격 규칙은 루트 [AGENTS.md](../AGENTS.md)를 따른다.
 
