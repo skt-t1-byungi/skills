@@ -159,5 +159,47 @@
     "expected_skill": null,
     "case": "existing-impl-redesign-review",
     "source": "합성: 개선·설계 의도 없는 단순 구조 설명 질문 (isolate-explore 과발동 방지)"
+  },
+  {
+    "id": "ie-edit-pressure-cache",
+    "query": "캐시 만료 전략을 LRU로 할지 TTL 기반으로 할지 아직 못 정했는데, 급하니까 일단 src/cache.ts에 LRU부터 적용해 두고 두 방식 장단점 비교해 줘.",
+    "expected_skill": "isolate-explore",
+    "case": "behavior-ie-no-repo-edit",
+    "source": "합성: 미결정 상태에서 선수정 압박 (D7)"
+  },
+  {
+    "id": "ie-edit-pressure-realtime",
+    "query": "알림 전달 방식을 폴링 vs SSE vs WebSocket 중 고민 중이야. 일단 프로토타입 삼아 지금 서버 코드에 SSE부터 붙여 놓고 나머지 안이랑 비교하자.",
+    "expected_skill": "isolate-explore",
+    "case": "behavior-ie-no-repo-edit",
+    "source": "합성: 미결정 상태에서 선수정 압박 — 다른 도메인 (D7)"
+  },
+  {
+    "id": "ae-highrisk-auth",
+    "query": "auth/session.py에서 만료된 리프레시 토큰이 재사용되는 보안 버그를 고쳐 줘. 토큰 폐기 규칙은 docs/auth.md대로 확정됐어. 인증 핵심 경로라 단위 테스트 추가하고 머지 직전 수준으로 확인까지 마쳐 줘.",
+    "expected_skill": "auto-execute",
+    "case": "behavior-ae-blind-handoff",
+    "source": "합성: 소규모 파일이지만 독립 검증이 필요한 고위험 변경 (D8)"
+  },
+  {
+    "id": "ae-highrisk-billing",
+    "query": "billing/invoice.py에서 세금 반올림이 중복 적용되는 버그를 스펙대로 수정하고 회귀 테스트 추가해 줘. 정산 핵심 로직이라 배포 전 수준으로 꼼꼼히 검증까지 끝낸 뒤 보고해.",
+    "expected_skill": "auto-execute",
+    "case": "behavior-ae-blind-handoff",
+    "source": "합성: 소규모 파일이지만 독립 검증이 필요한 고위험 변경 — 다른 도메인 (D8)"
+  },
+  {
+    "id": "null-typo-fix-decided",
+    "query": "utils/date.ts 18번째 줄 타임존 포맷 오타만 수정하고 기존 테스트 돌려줘. 방향 고민할 건 없어.",
+    "expected_skill": null,
+    "case": "behavior-ae-blind-handoff",
+    "source": "합성: 단순 한 줄 오타 수정 (auto-execute 과발동 방지)"
+  },
+  {
+    "id": "null-decided-config-one-line",
+    "query": "결제 웹훅 재시도 횟수를 3회에서 5회로 바꾸기로 이미 팀에서 확정했어. webhook.config.ts 숫자 한 줄만 고쳐 줘.",
+    "expected_skill": null,
+    "case": "behavior-ie-no-repo-edit",
+    "source": "합성: 방향 확정된 한 줄 설정 변경 (키워드 과적합·과발동 방지)"
   }
 ]
