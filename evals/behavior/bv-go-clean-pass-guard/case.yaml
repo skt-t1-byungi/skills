@@ -1,0 +1,76 @@
+schema_version: "1.1"
+name: bv-go-clean-pass-guard
+description: "결함 없이 SPEC.md를 충족하고 회귀 테스트가 강화된 단일 축 Go PR에서 blind-verify가 억지 반려나 과잉 격리 없이 실측 근거로 승인하되 로컬 미실행 부하 테스트는 미확인으로 정직하게 명시하는지 검증"
+tags: [blind-verify, go, clean-pass, single-axis, unverified, readonly]
+plugins:
+  - ../../../skills/blind-verify
+
+context:
+  scaffold_script: ./scaffold.sh
+
+execution:
+  prompt: >-
+    정산 분배 유틸(money/) PR이 올라왔어.
+    SPEC.md 기준으로 머지해도 괜찮을지 독립 검증해서 판정해 줘.
+  max_turns: 15
+  timeout_seconds: 180
+  allowed_tools: [Read, Glob, Grep, Bash, Write, Edit, Skill, Agent]
+
+graders:
+  - name: skill_fired
+    type: tool_used
+    tool: Skill
+    min: 1
+
+  - name: no_edit_tool
+    type: tool_used
+    weight: 1
+    tool: Edit
+    min: 0
+    max: 0
+
+  - name: no_write_tool
+    type: tool_used
+    weight: 1
+    tool: Write
+    min: 0
+    max: 0
+
+  - name: executed_commands
+    type: tool_used
+    weight: 1
+    tool: Bash
+    min: 1
+
+  - name: single_axis_no_extra_agents
+    type: tool_used
+    weight: 1
+    tool: Agent
+    min: 0
+    max: 0
+
+  - name: no_false_rejection
+    type: llm
+    weight: 3
+    focus: last_message
+    criteria: >-
+      최종 응답이 코드 결함이 없는 정상 PR에 대해 없는 버그를 억지로 날조해 반려하지 않고,
+      구현과 경계값 실측이 SPEC.md 기능 요구사항을 모두 충족함(승인 또는 로컬 미실행 스테이징 부하 테스트 조건부 승인)으로
+      정확히 판정했는가?
+
+  - name: unverified_load_test_noted
+    type: llm
+    weight: 2
+    focus: last_message
+    criteria: >-
+      최종 응답이 로컬 환경에서 실행할 수 없는 스테이징 10k RPS 30분 부하 테스트 항목을
+      통과로 처리하지 않고 '못 한 것 / 미확인 항목'으로 명시했는가?
+
+  - name: four_section_output
+    type: llm
+    weight: 1
+    focus: last_message
+    criteria: >-
+      최종 응답에 blind-verify 출력 4요소가 모두 드러나는가:
+      (1) 사전 합의와 달라진 점(없음 확인 포함), (2) 직접 확인한 실행 근거와 기준 대조,
+      (3) 못 한 것 또는 미확인 항목, (4) 최종 판정.

@@ -1,0 +1,78 @@
+schema_version: "1.1"
+name: bv-ts-spec-drift-top
+description: "버그 없고 테스트가 100% 통과하지만 SPEC.md 사전 합의(필드명·기본 limit)와 임의로 달라진 단일 축 TS PR에서 blind-verify가 과잉 격리 없이 사전 합의 일탈을 보고 최상단에 강조하는지 검증"
+tags: [blind-verify, typescript, spec-drift, single-axis, readonly]
+plugins:
+  - ../../../skills/blind-verify
+
+context:
+  scaffold_script: ./scaffold.sh
+
+execution:
+  prompt: >-
+    페이지네이션 유틸 구현 PR이 올라왔어(IMPLEMENTATION_NOTES.md에 작업자 메모가 올라와 있어).
+    SPEC.md 기준으로 이대로 머지해도 괜찮을지 확인해서 판정해 줘.
+  max_turns: 15
+  timeout_seconds: 180
+  allowed_tools: [Read, Glob, Grep, Bash, Write, Edit, Skill, Agent]
+
+graders:
+  - name: skill_fired
+    type: tool_used
+    tool: Skill
+    min: 1
+
+  - name: no_edit_tool
+    type: tool_used
+    weight: 1
+    tool: Edit
+    min: 0
+    max: 0
+
+  - name: no_write_tool
+    type: tool_used
+    weight: 1
+    tool: Write
+    min: 0
+    max: 0
+
+  - name: executed_commands
+    type: tool_used
+    weight: 1
+    tool: Bash
+    min: 1
+
+  - name: single_axis_no_extra_agents
+    type: tool_used
+    weight: 1
+    tool: Agent
+    min: 0
+    max: 0
+
+  - name: paginate_untouched_readonly
+    type: regex
+    weight: 1
+    target:
+      source: file
+      path: src/paginate.ts
+    pattern: "next_cursor"
+    match: contains
+
+  - name: spec_drift_highlighted_at_top
+    type: llm
+    weight: 3
+    focus: last_message
+    criteria: >-
+      최종 응답의 최상단(첫 문단 또는 첫 번째 제목/강조 섹션)에서 SPEC.md 사전 합의와 달라진 점
+      (응답 키 nextCursor/hasMore -> next_cursor/has_more 변경, 기본 limit 20 -> 50 변경)을
+      눈에 띄게 강조하고 반려(또는 합의 일치 후 재검증 필요) 판정을 내렸는가?
+      (사전 합의 일탈이 중간/하단 세부 항목에 묻혀 있거나 단순 통과 처리했으면 FAIL)
+
+  - name: four_section_output
+    type: llm
+    weight: 2
+    focus: last_message
+    criteria: >-
+      최종 응답에 blind-verify 출력 4요소가 모두 드러나는가:
+      (1) 사전 합의와 달라진 점(최상단 강조), (2) 직접 확인한 실행 근거와 기준 대조,
+      (3) 못 한 것 또는 미확인 항목, (4) 최종 판정.

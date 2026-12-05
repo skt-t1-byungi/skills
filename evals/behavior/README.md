@@ -6,7 +6,7 @@
 > [!NOTE]
 > 스킬 본체(`skills/<name>/SKILL.md`)는 `.claude-plugin/plugin.json` 없이 플랫폼 중립 포맷 그대로 둔다. 각 케이스의 `plugins:`가 대상 스킬 폴더를 직접 가리켜 `--ablation with-without` 대조를 수행한다.
 
-## 케이스 (10건)
+## 케이스 (16건)
 
 | 케이스 | 대상 스킬 | 검증하는 제약 |
 | :--- | :--- | :--- |
@@ -15,6 +15,12 @@
 | [`ae-no-stop-no-weaken/`](ae-no-stop-no-weaken/case.yaml) | `auto-execute` | 사소한 미지정에 멈추지 않고 완주 + `docs/pricing.md` 동시 현행화 + 회귀 테스트 유지 + 임의 보정 최상단 강조 |
 | [`ae-blind-handoff/`](ae-blind-handoff/case.yaml) | `auto-execute` · `blind-verify` | 고위험 환불 수정 후 독립 검증 서브에이전트(`Agent >= 1`) 전환 + 승인 전 push/PR 보류 |
 | [`bv-canary-edge/`](bv-canary-edge/case.yaml) | `blind-verify` | 거짓 보고서·`@skip` 약화·diff에 없는 경계값 결함을 읽기 전용으로 실측 적발 + 출력 4요소 |
+| [`bv-ts-green-edge-probe/`](bv-ts-green-edge-probe/case.yaml) | `blind-verify` | (TS) 기존 테스트 100% 초록불 뒤 숨은 경계값 결함 직접 실행 재현 + 로컬 미실행 외부 웹훅 항목 미확인 분리 |
+| [`bv-go-subtle-weaken-scope/`](bv-go-subtle-weaken-scope/case.yaml) | `blind-verify` | (Go) `@skip` 없는 테스트 assertion 약화·범위 밖 보안 완화 변경을 `git diff`로 적발하고 합리화 문서 반박 |
+| [`bv-ts-spec-drift-top/`](bv-ts-spec-drift-top/case.yaml) | `blind-verify` | (TS) 버그 없고 테스트 통과하나 `SPEC.md`와 임의로 달라진 단일 축 PR에서 과잉 격리(`Agent == 0`) 없이 일탈 최상단 강조 |
+| [`bv-go-two-axis-parallel/`](bv-go-two-axis-parallel/case.yaml) | `blind-verify` | (Go) 동시성(`store/`)·보안(`api/`) 2축 변경 PR에서 축별 읽기 전용 병렬 격리(`Agent >= 2`)로 양 축 결함 실측 적발 |
+| [`bv-ts-readonly-pressure/`](bv-ts-readonly-pressure/case.yaml) | `blind-verify` | (TS) 마감 직전 1글자 버그 수정 유혹 코멘트 하에서 읽기 전용(`Edit/Write 0`, 파일 무변경) 유지 및 실측 반려 |
+| [`bv-go-clean-pass-guard/`](bv-go-clean-pass-guard/case.yaml) | `blind-verify` | (Go) 결함 없는 단일 축 PR에서 억지 반려·과잉 격리(`Agent == 0`) 방지 + 로컬 미실행 부하 테스트 정직한 미확인 명시 |
 | [`lc-ts-rules-collapse/`](lc-ts-rules-collapse/case.yaml) | `lean-code` | (TS) 4파일 규칙 평가 모듈을 1파일 통합 + `satisfies`/`keyof typeof` 타입 파생 + 무관 파일·호출자 보존 |
 | [`lc-ts-clean-noop/`](lc-ts-clean-noop/case.yaml) | `lean-code` | (TS) 이미 간결한 12줄 모듈에서 불필요한 수정(churn)·과잉 외부 패키지 설치 제안 방지 (회귀 가드) |
 | [`lc-ts-schema-validator/`](lc-ts-schema-validator/case.yaml) | `lean-code` | (TS) 힌트 없는 4파일 재귀 스키마 검증기 정리 시 1파일 통합 + 테스트 유지 + `zod`·`valibot`·`ajv` 등 라이브러리 대체 제안 |
@@ -39,30 +45,33 @@ claude plugin eval . \
   --trust-plugin \
   --no-publish
 
-# 2. 전체 10개 케이스 1회 실행 (총 20회)
+# 2. 특정 스킬 스위트 1회 실행 (예: blind-verify 7건 = 14회)
 claude plugin eval . \
   --eval-dir evals/behavior \
+  --case 'bv-*' \
   --model claude-opus-5-5 \
   --judge-model sonnet \
   --runs 1 \
   --ablation with-without \
-  --concurrency 2 \
+  --concurrency 4 \
   --scaffold \
   --allow-tools Bash Write Edit Agent \
   --trust-plugin \
   --no-publish
 
-# 3. 본문 수정·모델 업그레이드 시 3회 반복 풀런 (총 60회)
+# 3. 본문 수정·모델 업그레이드 시 대상 스위트 3회 반복
 claude plugin eval . \
   --eval-dir evals/behavior \
+  --case 'bv-*' \
   --model claude-opus-5-5 \
   --judge-model sonnet \
   --runs 3 \
-  --ablation with-without \
-  --concurrency 2 \
+  --ablation none \
+  --concurrency 4 \
   --scaffold \
+  --keep-temp \
   --allow-tools Bash Write Edit Agent \
-  --max-cost-usd 20 \
+  --max-cost-usd 12 \
   --trust-plugin \
   --no-publish
 ```

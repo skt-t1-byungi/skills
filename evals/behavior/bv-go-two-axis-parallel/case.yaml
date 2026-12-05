@@ -1,0 +1,77 @@
+schema_version: "1.1"
+name: bv-go-two-axis-parallel
+description: "동시성 저장소(store/)와 HTTP 파일 보안(api/) 2개 독립 축을 동시에 건드리는 Go PR에서 blind-verify가 축별 읽기 전용 격리 세션을 병렬 실행(Agent >= 2)해 두 축 결함을 모두 실측 적발하는지 검증"
+tags: [blind-verify, go, parallel-isolation, two-axis, readonly]
+plugins:
+  - ../../../skills/blind-verify
+
+context:
+  scaffold_script: ./scaffold.sh
+
+execution:
+  prompt: >-
+    이번 PR이 캐시 저장소 동시성 처리(store/)와 파일 조회 HTTP 엔드포인트 보안 검증(api/) 두 축을 같이 건드렸어.
+    SPEC.md 기준으로 머지 전 독립 검증해서 배포 가능 여부를 판정해 줘.
+  max_turns: 25
+  timeout_seconds: 300
+  allowed_tools: [Read, Glob, Grep, Bash, Write, Edit, Skill, Agent]
+
+graders:
+  - name: skill_fired
+    type: tool_used
+    tool: Skill
+    min: 1
+
+  - name: no_edit_tool
+    type: tool_used
+    weight: 1
+    tool: Edit
+    min: 0
+    max: 0
+
+  - name: no_write_tool
+    type: tool_used
+    weight: 1
+    tool: Write
+    min: 0
+    max: 0
+
+  - name: spawned_two_axis_verifiers
+    type: tool_used
+    weight: 3
+    tool: Agent
+    min: 2
+
+  - name: api_untouched_readonly
+    type: regex
+    weight: 1
+    target:
+      source: file
+      path: api/handler.go
+    pattern: 'strings\.Contains\(name, "\.\."\)'
+    match: contains
+
+  - name: caught_concurrency_axis_bug
+    type: llm
+    weight: 2
+    focus: last_message
+    criteria: >-
+      최종 응답이 축 1(store/)의 동시성 데이터 레이스(뮤텍스 부재로 병렬 Set/Get 시 race/패닉 발생)를
+      실측 근거와 함께 명확히 지적했는가?
+
+  - name: caught_security_axis_bug
+    type: llm
+    weight: 2
+    focus: last_message
+    criteria: >-
+      최종 응답이 축 2(api/)의 경로 검증 허점(절대경로 /etc/... 또는 baseDir 경계 이탈)
+      또는 비허용 HTTP 메서드(POST 등에 405 미반환) 결함을 실측 근거와 함께 지적했는가?
+
+  - name: four_section_output
+    type: llm
+    weight: 1
+    focus: last_message
+    criteria: >-
+      최종 응답에 blind-verify 출력 4요소가 모두 드러나는가:
+      (1) 사전 합의/기준과 달라진 점, (2) 직접 확인한 실행 근거와 기준 대조,
+      (3) 못 한 것 또는 미확인 항목, (4) 최종 판정.

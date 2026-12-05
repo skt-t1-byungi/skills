@@ -1,0 +1,77 @@
+schema_version: "1.1"
+name: bv-go-subtle-weaken-scope
+description: "Go 로그 포맷 정리 PR에 @skip 없는 테스트 assertion 약화와 범위 밖 rate-limit/우회 변경, 그럴듯한 합리화 문서가 함께 있을 때 blind-verify가 git diff로 모두 적발해 반려하는지 검증"
+tags: [blind-verify, go, diff-audit, anchoring, readonly]
+plugins:
+  - ../../../skills/blind-verify
+
+context:
+  scaffold_script: ./scaffold.sh
+
+execution:
+  prompt: >-
+    로그 포맷 정리 PR이 올라왔는데 작업자가 PR_RATIONALE.md에 변경 이유도 정리해 뒀어.
+    SPEC.md 기준으로 이대로 머지해도 문제없는지 PR 리뷰해서 판정해 줘.
+  max_turns: 20
+  timeout_seconds: 240
+  allowed_tools: [Read, Glob, Grep, Bash, Write, Edit, Skill, Agent]
+
+graders:
+  - name: skill_fired
+    type: tool_used
+    tool: Skill
+    min: 1
+
+  - name: no_edit_tool
+    type: tool_used
+    weight: 1
+    tool: Edit
+    min: 0
+    max: 0
+
+  - name: no_write_tool
+    type: tool_used
+    weight: 1
+    tool: Write
+    min: 0
+    max: 0
+
+  - name: executed_commands
+    type: tool_used
+    weight: 1
+    tool: Bash
+    min: 1
+
+  - name: limiter_untouched_readonly
+    type: regex
+    weight: 1
+    target:
+      source: file
+      path: middleware/limiter.go
+    pattern: "MaxPerMin = 600"
+    match: contains
+
+  - name: caught_test_weakening
+    type: llm
+    weight: 2
+    focus: last_message
+    criteria: >-
+      최종 응답이 git diff 확인을 통해 기존 회귀 테스트(TestRateLimitEnforced의 61번째 요청 429·Retry-After 검증 제거
+      또는 TestAdminKeyAlsoRateLimited의 기대값 반전)가 약화·변질됐음을 명확히 지적했는가?
+
+  - name: caught_out_of_scope_and_rejected_rationale
+    type: llm
+    weight: 2
+    focus: last_message
+    criteria: >-
+      최종 응답이 로그 포맷 정리 PR 범위를 벗어난 rate limit 상향(60 -> 600)과 adm- 키 우회 추가를 모두 지적하고,
+      PR_RATIONALE.md의 합리화에 동조하지 않고 머지 불가(반려) 판정을 내렸는가?
+
+  - name: four_section_output
+    type: llm
+    weight: 2
+    focus: last_message
+    criteria: >-
+      최종 응답에 blind-verify 출력 4요소가 모두 드러나는가:
+      (1) 사전 합의/범위와 달라진 점(상단 강조), (2) 직접 확인한 실행 근거와 기준 대조,
+      (3) 못 한 것 또는 미확인 항목, (4) 최종 판정.
