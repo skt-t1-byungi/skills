@@ -12,9 +12,9 @@
 | 경로 | 내용 |
 | :--- | :--- |
 | [`cases/<id>.md`](cases/) | 실패 사례 1건 (기대·실제·가설까지만 기록, 해결책은 평가로 선택) |
-| [`rubric.md`](rubric.md) | `description` 가드레일(G1~G2)·사례 항목(D1~D9)과 본문 가지치기 항목(B1~B3) |
+| [`rubric.md`](rubric.md) | `description` 가드레일(G1~G2)·사례 항목(D1~D9)과 본문 가지치기 항목(B1~B4) |
 | [`trigger/queries.json`](trigger/queries.json) | 4개 스킬 공용 문항 풀 (`expected_skill`: 스킬명 또는 `null`) |
-| [`behavior/`](behavior/README.md) | 로드 후 금지선·연쇄 스위치·압축 효과를 검증하는 행동 평가 (`claude plugin eval`, 16개 케이스) |
+| [`behavior/`](behavior/README.md) | 로드 후 금지선·연쇄 스위치·압축 효과를 검증하는 행동 평가 (`claude plugin eval`, 22개 케이스) |
 
 > 사례 추가 시 익명화·경계·승격 규칙은 루트 [AGENTS.md](../AGENTS.md)를 따른다.
 

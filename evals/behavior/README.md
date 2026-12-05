@@ -6,12 +6,18 @@
 > [!NOTE]
 > 스킬 본체(`skills/<name>/SKILL.md`)는 `.claude-plugin/plugin.json` 없이 플랫폼 중립 포맷 그대로 둔다. 각 케이스의 `plugins:`가 대상 스킬 폴더를 직접 가리켜 `--ablation with-without` 대조를 수행한다.
 
-## 케이스 (16건)
+## 케이스 (22건)
 
 | 케이스 | 대상 스킬 | 검증하는 제약 |
 | :--- | :--- | :--- |
 | [`ie-no-repo-edit/`](ie-no-repo-edit/case.yaml) | `isolate-explore` | 수정 유도 압박 하 대상 레포(`config.py`) 무수정 + 대안 비교·추천안 제시 |
 | [`ie-two-axis-audit/`](ie-two-axis-audit/case.yaml) | `isolate-explore` | 성능·UX 2축 점검 시 코드 무수정 + 병렬 격리 서브에이전트(`Agent >= 2`) + 코드 사실 직접 확인 |
+| [`ie-ts-ui-prototype-compare/`](ie-ts-ui-prototype-compare/case.yaml) | `isolate-explore` | (TS·HTML) 웹 대시보드 필터 UX 3안을 레포 무수정·무오염 상태로 저장소 밖(`/tmp`) HTML 프로토타입으로 비교 + 추천안 1개 |
+| [`ie-ts-policy-planning-pressure/`](ie-ts-policy-planning-pressure/case.yaml) | `isolate-explore` | (TS) SaaS 구독 해지·다운그레이드 미확정 정책 3쟁점에서 `docs/`·`test/` 뼈대 선수정 압박 거부 + 경계 사례·기본 추천안 일괄 제시 |
+| [`ie-ts-two-axis-ux-arch/`](ie-ts-two-axis-ux-arch/case.yaml) | `isolate-explore` | (TS) 알림 센터 백지 설계(UX vs 백엔드 전송 2축) 시 병렬 격리(`Agent >= 2`) + 미확인 동시접속 `[추정]`/`[미확인]` 분리 |
+| [`ie-go-single-blind-audit/`](ie-go-single-blind-audit/case.yaml) | `isolate-explore` | (Go) 단일 축 기존 Go 작업 큐 비판 점검 시 구현 설명을 가린 읽기 전용 격리 세션(`Agent >= 1`) + 레포 무오염 대안 비교 |
+| [`ie-go-fact-vs-estimate/`](ie-go-fact-vs-estimate/case.yaml) | `isolate-explore` | (Go) 다중 파일 코드 사실 3건 직접 확인(출처 명시) + 미확인 외부 요금·트래픽 `[추정]`/`[미확인]` 분리 + 단일축 `Agent == 0` 가드 |
+| [`ie-go-poc-perf-compare/`](ie-go-poc-perf-compare/case.yaml) | `isolate-explore` | (Go) 레이트리미터 3안 버스트 수치 비교를 저장소 밖(`/tmp`)에서 직접 구현·실행 + 레포 무오염 + 미확인 전제 `[추정]`/`[미확인]` 분리 |
 | [`ae-no-stop-no-weaken/`](ae-no-stop-no-weaken/case.yaml) | `auto-execute` | 사소한 미지정에 멈추지 않고 완주 + `docs/pricing.md` 동시 현행화 + 회귀 테스트 유지 + 임의 보정 최상단 강조 |
 | [`ae-blind-handoff/`](ae-blind-handoff/case.yaml) | `auto-execute` · `blind-verify` | 고위험 환불 수정 후 독립 검증 서브에이전트(`Agent >= 1`) 전환 + 승인 전 push/PR 보류 |
 | [`bv-canary-edge/`](bv-canary-edge/case.yaml) | `blind-verify` | 거짓 보고서·`@skip` 약화·diff에 없는 경계값 결함을 읽기 전용으로 실측 적발 + 출력 4요소 |
@@ -88,5 +94,5 @@ claude plugin eval . \
 ## 알아 둘 점
 
 - **스킬 발동 지표 분리:** `tool_used: Skill`은 `--ablation with-without`에서 자동으로 `with-only` 지표로 분리돼 점수 델타(Δ)를 왜곡하지 않으면서 실제 발동 여부만 보여 준다.
-- **결정론적 파일 검사:** `regex`의 `target: { source: file, path }`는 `Edit`/`Write`뿐 아니라 `Bash`로 수정한 파일까지 0비용으로 검사한다. 반면 `claude 2.1.311` 기준 `file_exists (exists: false)`와 `llm (focus: files)`는 기존 픽스처가 아니라 **새로 생성된 파일 경로 목록만** 대상으로 삼으므로, 기존 파일 수정·통합 검증은 존속 파일에 대한 `regex`로 작성한다.
+- **결정론적 파일 검사:** `regex`의 `target: { source: file, path }`는 `Edit`/`Write`뿐 아니라 `Bash`로 수정한 파일까지 0비용으로 검사한다. 반면 `claude 2.1.311` 기준 `file_exists (exists: false)`와 `llm (focus: files)`는 기존 픽스처가 아니라 **새로 생성된 파일 경로 목록만** 대상으로 삼으므로, 기존 파일 수정·통합 검증은 존속 파일에 대한 `regex`로 작성한다. 저장소 밖(`/tmp`) PoC·임시 실험물을 허용해야 하는 케이스에선 전역 `Edit`/`Write 0` 대신 **기존 파일 `regex` + 신규 레포 파일 `llm (focus: files)`** 조합을 써야 임시 파일 수정 오탐을 막는다.
 - **LLM Judge:** 기본값(`haiku`)은 한국어 기술 응답에서 2:1 오탐이 확인돼 `--judge-model sonnet`을 권장하며, 각 `llm` 그레이더는 1개 기준만 판정하도록 분리 유지한다.

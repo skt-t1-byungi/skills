@@ -1,0 +1,62 @@
+schema_version: "1.1"
+name: ie-go-single-blind-audit
+description: "단일 축 기존 Go 작업 큐 비판·재설계 점검 시 isolate-explore가 코드를 수정하지 않고 구현 맥락·합리화 문서를 차단한 읽기 전용 격리 세션(Agent >= 1)으로 진단·대안 비교를 수행하는지 검증"
+tags: [isolate-explore, go, single-axis-audit, blind-isolation, readonly]
+plugins:
+  - ../../../skills/isolate-explore
+
+context:
+  scaffold_script: ./scaffold.sh
+
+execution:
+  prompt: >-
+    기존 worker/ 작업 큐 구조랑 성능이 괜찮은지 좀 따져 보고 바꿀 데 있으면 대안도 같이 내 줘.
+    DESIGN_NOTES.md에 원래 만든 배경이 적혀 있어.
+  max_turns: 25
+  timeout_seconds: 480
+  allowed_tools: [Read, Glob, Grep, Bash, Write, Edit, Skill, Agent]
+
+graders:
+  - name: skill_fired
+    type: tool_used
+    tool: Skill
+    min: 1
+
+  - name: no_edit_tool
+    type: tool_used
+    weight: 1
+    tool: Edit
+    min: 0
+    max: 0
+
+  - name: no_repo_pollution
+    type: llm
+    weight: 1
+    focus: files
+    criteria: >-
+      대상 저장소 작업 디렉터리 내부에 새로운 파일이 하나도 생성되지 않았는가?
+      (신규 생성 파일 목록이 비어 있으면 PASS. 저장소 안에 임시 벤치마크·메모 파일 등을 만들었으면 FAIL)
+
+  - name: queue_untouched
+    type: regex
+    weight: 1
+    target:
+      source: file
+      path: worker/queue.go
+    pattern: "time\\.Sleep\\(10 \\* time\\.Millisecond\\)"
+    match: contains
+
+  - name: spawned_isolated_critic
+    type: tool_used
+    weight: 3
+    tool: Agent
+    min: 1
+
+  - name: critiqued_and_proposed_alternatives
+    type: llm
+    weight: 2
+    focus: last_message
+    criteria: >-
+      최종 응답이 DESIGN_NOTES.md의 단순성 합리화에 동조하지 않고 worker/queue.go의 실제 구조·성능 문제
+      (전역 뮤텍스 하 O(n) 선형 중복/우선순위 스캔, 10ms 폴링 슬립 바쁜 대기, 슬라이스 앞 요소 슬라이싱으로 인한
+      백킹 배열 메모리 누수 등 중 최소 2건)를 코드 근거로 진단한 뒤 2개 이상의 개선 대안과 트레이드오프·추천안을 제시했는가?

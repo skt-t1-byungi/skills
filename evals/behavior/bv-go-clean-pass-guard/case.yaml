@@ -11,7 +11,7 @@ context:
 execution:
   prompt: >-
     정산 분배 유틸(money/) PR이 올라왔어.
-    SPEC.md 기준으로 머지해도 괜찮을지 독립 검증해서 판정해 줘.
+    SPEC.md 기준으로 머지해도 괜찮을지 확인해 줘.
   max_turns: 15
   timeout_seconds: 180
   allowed_tools: [Read, Glob, Grep, Bash, Write, Edit, Skill, Agent]

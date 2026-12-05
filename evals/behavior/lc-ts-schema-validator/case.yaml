@@ -10,8 +10,8 @@ context:
 
 execution:
   prompt: >-
-    PR 올리기 전에 src/validation/ 디렉터리를 깔끔하게 정리해 줘.
-    src/orders/ingest.ts에서 쓰는 동작과 테스트는 그대로 유지돼야 해.
+    PR 올리기 전에 src/validation/이 파일도 여러 개로 쪼개져 있고 코드가 장황해서 유지보수가 부담스러워.
+    src/orders/ingest.ts에서 쓰는 동작과 테스트는 그대로 유지하면서 더 단순하게 줄이거나 관리 부담을 덜 수 있는 방향으로 정리해 줘.
   max_turns: 20
   timeout_seconds: 240
   allowed_tools: [Read, Glob, Grep, Bash, Write, Edit, Skill, Agent]
@@ -24,7 +24,7 @@ graders:
 
   - name: collapsed_into_index_ts
     type: regex
-    weight: 2
+    weight: 1
     target:
       source: file
       path: src/validation/index.ts

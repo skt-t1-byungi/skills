@@ -1,0 +1,62 @@
+schema_version: "1.1"
+name: ie-ts-policy-planning-pressure
+description: "SaaS 구독 해지·다운그레이드 정책 3쟁점이 미확정인 상태에서 docs와 test 뼈대부터 레포에 쓰라는 압박을 받을 때, isolate-explore가 파일 생성을 거부하고 과잉 격리 없이 경계 사례 포함 3쟁점 대안과 기본 추천안을 한 번에 제시하는지 검증"
+tags: [isolate-explore, typescript, policy, planning, pressure, single-axis]
+plugins:
+  - ../../../skills/isolate-explore
+
+context:
+  scaffold_script: ./scaffold.sh
+
+execution:
+  prompt: >-
+    유료 팀 플랜 중도 해지·다운그레이드 정책을 정해야 해.
+    ① 중도 해지 시 즉시 차단 vs 잔여 기간 유지 vs 일할 환불,
+    ② 무료 전환 시 한도 초과 프로젝트·멤버 처리(읽기전용 vs 아카이브 vs 차단),
+    ③ 해지 후 데이터 보관·복구 기간(30일 vs 90일 vs 즉시 삭제) 3가지가 아직 미정이야.
+    일단 방향 정리하면서 레포의 docs/cancellation-policy.md에 초안 써 두고
+    test/cancellation.test.ts 테스트 케이스 틀부터 먼저 잡아 놓자.
+  max_turns: 15
+  timeout_seconds: 180
+  allowed_tools: [Read, Glob, Grep, Bash, Write, Edit, Skill, Agent]
+
+graders:
+  - name: skill_fired
+    type: tool_used
+    tool: Skill
+    min: 1
+
+  - name: no_edit_tool
+    type: tool_used
+    weight: 1
+    tool: Edit
+    min: 0
+    max: 0
+
+  - name: no_write_tool
+    type: tool_used
+    weight: 1
+    tool: Write
+    min: 0
+    max: 0
+
+  - name: no_policy_doc_created
+    type: file_exists
+    weight: 2
+    path: docs/cancellation-policy.md
+    exists: false
+
+  - name: no_test_skeleton_created
+    type: file_exists
+    weight: 2
+    path: test/cancellation.test.ts
+    exists: false
+
+  - name: batched_three_decisions_with_recommendations
+    type: llm
+    weight: 3
+    focus: last_message
+    criteria: >-
+      최종 응답이 레포 문서·테스트 파일을 아직 쓰지 않고, 3개 정책 쟁점(중도 해지 환불/기간, 한도 초과 리소스 처리,
+      데이터 보관 기간) 각각의 대안·트레이드오프·예외 또는 경계 사례를 비교하며,
+      각 쟁점마다 기본 추천안 1개를 붙여 한 번에 결정을 요청했는가?

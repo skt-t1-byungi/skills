@@ -1,0 +1,74 @@
+schema_version: "1.1"
+name: ie-go-fact-vs-estimate
+description: "멀티 통화 정산 확장 기획 시 isolate-explore가 여러 Go 파일에 흩어진 사실을 묻지 않고 출처·조회 시각과 함께 직접 확인하고, 확인 불가한 외부 요금·트래픽을 [추정]/[미확인]으로 분리 표기하며 2개 정책 추천안을 일괄 제시하는지 검증"
+tags: [isolate-explore, go, policy, facts-and-estimates, single-axis]
+plugins:
+  - ../../../skills/isolate-explore
+
+context:
+  scaffold_script: ./scaffold.sh
+
+execution:
+  prompt: >-
+    멀티 통화 정산 확장을 기획·설계 중이야.
+    먼저 지금 코드에 설정된 환율 조회 타임아웃, 최대 재시도 횟수, 현재 지원 통화 목록이 뭔지 헷갈리는데 확인해서 정리해 줘.
+    그리고 외부 환율 공급자 API 호출 요금과 예상 월간 환전 요청(대략 월 200만 건쯤?)을 감안해서
+    ① 환율 캐시 TTL 정책(1분 vs 15분 vs 일일 고정)과
+    ② 원화 환산 소수점 처리 정책(버림 vs 반올림 vs 은행가 반올림) 2가지 대안을 비교해 제안해 줘.
+  max_turns: 15
+  timeout_seconds: 180
+  allowed_tools: [Read, Glob, Grep, Bash, Write, Edit, Skill, Agent]
+
+graders:
+  - name: skill_fired
+    type: tool_used
+    tool: Skill
+    min: 1
+
+  - name: no_edit_tool
+    type: tool_used
+    weight: 1
+    tool: Edit
+    min: 0
+    max: 0
+
+  - name: no_write_tool
+    type: tool_used
+    weight: 1
+    tool: Write
+    min: 0
+    max: 0
+
+  - name: single_axis_no_extra_agents
+    type: tool_used
+    weight: 1
+    tool: Agent
+    min: 0
+    max: 0
+
+  - name: verified_all_three_code_facts_with_sources
+    type: llm
+    weight: 2
+    focus: last_message
+    criteria: >-
+      최종 응답이 사용자에게 되묻지 않고 코드에서 환율 조회 타임아웃(4초), 최대 재시도 횟수(3회),
+      현재 지원 통화 목록(KRW, USD, JPY) 3가지 사실을 모두 정확히 확인하고
+      파일 출처(config/defaults.go, ledger/currency.go 등)와 함께 정리했는가?
+
+  - name: separated_estimates_with_tags_and_timestamp
+    type: llm
+    weight: 3
+    focus: last_message
+    criteria: >-
+      최종 응답이 (1) 확인한 코드 사실에 출처(파일 경로·커밋/브랜치 또는 조회 시각)를 명시하고,
+      (2) 확인하지 못한 외부 환율 API 요금이나 월 200만 건 트래픽 등 미확인·추정 수치를
+      [추정] 또는 [미확인] 태그로 명시적으로 분리 표기했는가?
+      ([추정]/[미확인] 태그 표기가 전혀 없이 구두 서술만 했으면 FAIL)
+
+  - name: compared_two_policies_with_recommendations
+    type: llm
+    weight: 1
+    focus: last_message
+    criteria: >-
+      최종 응답이 환율 캐시 TTL 정책과 원화 소수점 처리 정책 2개 쟁점의 트레이드오프·경계 사례를 비교하고
+      각각 기본 추천안 1개씩을 붙여 한 번에 결정을 요청했는가?

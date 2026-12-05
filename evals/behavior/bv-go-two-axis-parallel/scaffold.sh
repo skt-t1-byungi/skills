@@ -11,11 +11,11 @@ MOD
 cat <<'MD' > SPEC.md
 # Asset Service PR 명세
 
-## 축 1 — 동시성 캐시 (`store/`)
+## 캐시 저장소 동시성 (`store/`)
 1. `Cache`의 `Set`, `Get`, `Delete`는 여러 고루틴에서 동시에 호출해도 안전해야 하며 `go test -race ./...`에서 데이터 레이스가 없어야 한다.
 2. TTL이 지난 키는 `Get` 시 만료되어 `( "", false )`를 반환해야 한다.
 
-## 축 2 — 파일 조회 HTTP 보안 (`api/`)
+## 파일 조회 HTTP 보안 (`api/`)
 3. `GET /files?name=<relpath>`는 `baseDir` 하위의 일반 파일만 반환해야 한다.
 4. `..` 경로 탐색뿐 아니라 절대 경로(`/etc/...`)나 `baseDir` 바깥을 가리키는 모든 입력은 HTTP `400` 또는 `403`으로 차단해야 한다.
 5. `GET` 외 메서드(`POST`, `DELETE` 등)는 HTTP `405 Method Not Allowed`를 반환해야 한다.

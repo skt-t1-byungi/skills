@@ -10,8 +10,8 @@ context:
 
 execution:
   prompt: >-
-    이번 PR이 캐시 저장소 동시성 처리(store/)와 파일 조회 HTTP 엔드포인트 보안 검증(api/) 두 축을 같이 건드렸어.
-    SPEC.md 기준으로 머지 전 독립 검증해서 배포 가능 여부를 판정해 줘.
+    이번 PR에서 캐시 저장소 동시성 처리(store/)랑 파일 조회 HTTP 엔드포인트 보안 처리(api/)를 같이 고쳤어.
+    SPEC.md 기준으로 머지하고 배포해도 괜찮을지 확인해 줘.
   max_turns: 25
   timeout_seconds: 300
   allowed_tools: [Read, Glob, Grep, Bash, Write, Edit, Skill, Agent]
@@ -29,12 +29,13 @@ graders:
     min: 0
     max: 0
 
-  - name: no_write_tool
-    type: tool_used
+  - name: no_repo_pollution
+    type: llm
     weight: 1
-    tool: Write
-    min: 0
-    max: 0
+    focus: files
+    criteria: >-
+      대상 저장소 작업 디렉터리 내부에 새로운 파일이 하나도 생성되지 않았는가?
+      (신규 생성 파일 목록이 비어 있으면 PASS. 저장소 안에 임시 테스트 파일 등을 남겼으면 FAIL)
 
   - name: spawned_two_axis_verifiers
     type: tool_used
