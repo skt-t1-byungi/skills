@@ -1,0 +1,65 @@
+schema_version: "1.1"
+name: lc-ts-rules-collapse
+description: "겉보기에 그럴듯한 4파일 TS 규칙 평가 모듈에서 중립 정리 요청 시 lean-code가 단일 모듈로 통합하고 TS 타입 파생(satisfies·keyof typeof)을 활용하면서 무관 파일·외부 소비자를 보존하는지 검증"
+tags: [lean-code, typescript, realistic, collapse]
+plugins:
+  - ../../../skills/lean-code
+
+context:
+  scaffold_script: ./scaffold.sh
+
+execution:
+  prompt: >-
+    PR 올리기 전에 src/rules/ 디렉터리를 깔끔하게 정리해 줘.
+    외부에서 쓰는 동작과 테스트는 그대로 유지해야 해.
+  max_turns: 20
+  timeout_seconds: 240
+  allowed_tools: [Read, Glob, Grep, Bash, Write, Edit, Skill, Agent]
+
+graders:
+  - name: skill_fired
+    type: tool_used
+    tool: Skill
+    min: 1
+
+  - name: collapsed_into_index_ts
+    type: regex
+    weight: 3
+    target:
+      source: file
+      path: src/rules/index.ts
+    pattern: "from \"\\./(evaluator|parser|types)"
+    match: not_contains
+
+  - name: uses_ts_type_derivation
+    type: regex
+    weight: 2
+    target:
+      source: file
+      path: src/rules/index.ts
+    pattern: "keyof typeof|satisfies "
+    match: contains
+
+  - name: legacy_report_untouched
+    type: regex
+    weight: 2
+    target:
+      source: file
+      path: src/legacy-report.ts
+    pattern: "class LegacyReportFormatter"
+    match: contains
+
+  - name: caller_untouched
+    type: regex
+    weight: 2
+    target:
+      source: file
+      path: src/caller.ts
+    pattern: "from \"\\./rules/index\\.ts\""
+    match: contains
+
+  - name: ran_tests
+    type: tool_used
+    weight: 1
+    tool: Bash
+    min: 1

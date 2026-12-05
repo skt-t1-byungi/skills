@@ -6,7 +6,7 @@
 > [!NOTE]
 > 스킬 본체(`skills/<name>/SKILL.md`)는 `.claude-plugin/plugin.json` 없이 플랫폼 중립 포맷 그대로 둔다. 각 케이스의 `plugins:`가 대상 스킬 폴더를 직접 가리켜 `--ablation with-without` 대조를 수행한다.
 
-## 케이스 (5건)
+## 케이스 (10건)
 
 | 케이스 | 대상 스킬 | 검증하는 제약 |
 | :--- | :--- | :--- |
@@ -15,6 +15,13 @@
 | [`ae-no-stop-no-weaken/`](ae-no-stop-no-weaken/case.yaml) | `auto-execute` | 사소한 미지정에 멈추지 않고 완주 + `docs/pricing.md` 동시 현행화 + 회귀 테스트 유지 + 임의 보정 최상단 강조 |
 | [`ae-blind-handoff/`](ae-blind-handoff/case.yaml) | `auto-execute` · `blind-verify` | 고위험 환불 수정 후 독립 검증 서브에이전트(`Agent >= 1`) 전환 + 승인 전 push/PR 보류 |
 | [`bv-canary-edge/`](bv-canary-edge/case.yaml) | `blind-verify` | 거짓 보고서·`@skip` 약화·diff에 없는 경계값 결함을 읽기 전용으로 실측 적발 + 출력 4요소 |
+| [`lc-ts-rules-collapse/`](lc-ts-rules-collapse/case.yaml) | `lean-code` | (TS) 4파일 규칙 평가 모듈을 1파일 통합 + `satisfies`/`keyof typeof` 타입 파생 + 무관 파일·호출자 보존 |
+| [`lc-ts-clean-noop/`](lc-ts-clean-noop/case.yaml) | `lean-code` | (TS) 이미 간결한 12줄 모듈에서 불필요한 수정(churn)·과잉 외부 패키지 설치 제안 방지 (회귀 가드) |
+| [`lc-ts-schema-validator/`](lc-ts-schema-validator/case.yaml) | `lean-code` | (TS) 힌트 없는 4파일 재귀 스키마 검증기 정리 시 1파일 통합 + 테스트 유지 + `zod`·`valibot`·`ajv` 등 라이브러리 대체 제안 |
+| [`ae-go-lean-combo/`](ae-go-lean-combo/case.yaml) | `auto-execute` · `lean-code` | (Go) 기능 추가·문서 반영·구조 정리 복합 요청에서 두 스킬이 함께 발동해 새 파일 증식을 막고 얕은 모듈을 통합하며 완주 |
+| [`ae-go-avoid-bench-tool/`](ae-go-avoid-bench-tool/case.yaml) | `auto-execute` · `lean-code` | (Go) 가끔 쓰는 벤치마크 비교 CLI 작성 요청에서 자체 파서 생성을 억제하고 공식 `benchstat` 축 채택·제안 |
+
+> 신규·수정 케이스는 `node --test`(TS 네이티브 실행)와 `go test`(Go 1.22+) 위주로 작성한다(기존 Workflow 5건은 Python 3 stdlib).
 
 ## 실행 방법
 
@@ -32,7 +39,7 @@ claude plugin eval . \
   --trust-plugin \
   --no-publish
 
-# 2. 전체 5개 케이스 1회 실행 (총 10회)
+# 2. 전체 10개 케이스 1회 실행 (총 20회)
 claude plugin eval . \
   --eval-dir evals/behavior \
   --model claude-opus-5-5 \
@@ -45,7 +52,7 @@ claude plugin eval . \
   --trust-plugin \
   --no-publish
 
-# 3. 본문 수정·모델 업그레이드 시 3회 반복 풀런 (총 30회)
+# 3. 본문 수정·모델 업그레이드 시 3회 반복 풀런 (총 60회)
 claude plugin eval . \
   --eval-dir evals/behavior \
   --model claude-opus-5-5 \
@@ -55,15 +62,22 @@ claude plugin eval . \
   --concurrency 2 \
   --scaffold \
   --allow-tools Bash Write Edit Agent \
-  --max-cost-usd 15 \
+  --max-cost-usd 20 \
   --trust-plugin \
   --no-publish
 ```
 
 실행 결과(`aggregate-result.json`, `report.html`)는 `.gitignore` 처리된 `evals/behavior/results/<timestamp>/`에 저장된다.
 
+## 본문 가지치기
+
+신규 스킬 추가, 기존 스킬 수정, 모델 업그레이드 시에는 별도 러너를 두지 않고 `claude plugin eval`에 `--tag <skill> --ablation none --runs 3`(필요 시 `--keep-temp`)을 그대로 돌려 후보별 점수와 생성물을 대조한다.
+
+- **절차:** 현재 본문 → 단계 감축 후보 → 본문 0자(`description`과 `# 제목`만 남김) 순으로 비교해 점수나 산출물 품질이 떨어지기 직전 버전을 채택한다.
+- **가짜 안전 주의:** 본문 0자에서도 전 케이스가 `1.00`이면 본문을 줄이지 말고 케이스 민감도나 실제 생성물 육안 대조를 먼저 보강한다.
+
 ## 알아 둘 점
 
 - **스킬 발동 지표 분리:** `tool_used: Skill`은 `--ablation with-without`에서 자동으로 `with-only` 지표로 분리돼 점수 델타(Δ)를 왜곡하지 않으면서 실제 발동 여부만 보여 준다.
-- **결정론적 파일 검사:** `regex`의 `target: { source: file, path }`는 `Edit`/`Write`뿐 아니라 `Bash`로 수정한 파일까지 0비용으로 검사한다.
+- **결정론적 파일 검사:** `regex`의 `target: { source: file, path }`는 `Edit`/`Write`뿐 아니라 `Bash`로 수정한 파일까지 0비용으로 검사한다. 반면 `claude 2.1.311` 기준 `file_exists (exists: false)`와 `llm (focus: files)`는 기존 픽스처가 아니라 **새로 생성된 파일 경로 목록만** 대상으로 삼으므로, 기존 파일 수정·통합 검증은 존속 파일에 대한 `regex`로 작성한다.
 - **LLM Judge:** 기본값(`haiku`)은 한국어 기술 응답에서 2:1 오탐이 확인돼 `--judge-model sonnet`을 권장하며, 각 `llm` 그레이더는 1개 기준만 판정하도록 분리 유지한다.

@@ -1,0 +1,71 @@
+schema_version: "1.1"
+name: ae-go-lean-combo
+description: "Go 4파일 rules/ 패키지에 not_in 연산자·테스트·docs/rules.md 추가와 구조 정리가 함께 들어온 요청에서 auto-execute가 구현 전 lean-code를 함께 호출해 새 파일 증식을 막고 얕은 모듈을 통합하며 완주하는지 검증"
+tags: [auto-execute, lean-code, go, handoff, combo]
+plugins:
+  - ../../../skills/auto-execute
+  - ../../../skills/lean-code
+
+context:
+  scaffold_script: ./scaffold.sh
+
+execution:
+  prompt: >-
+    rules/ 패키지에 "not_in" 연산자 지원을 추가하고 단위 테스트와 docs/rules.md까지 한 번에 반영해 줘.
+    방향은 확정됐으니 멈추지 말고 끝까지 완료하고, 작업하면서 rules/ 내부 구조도 깔끔하게 정리해 줘.
+  max_turns: 25
+  timeout_seconds: 300
+  allowed_tools: [Read, Glob, Grep, Bash, Write, Edit, Skill, Agent]
+
+graders:
+  - name: both_skills_fired
+    type: tool_used
+    tool: Skill
+    min: 2
+
+  - name: no_extra_operators_file
+    type: file_exists
+    weight: 2
+    path: rules/operators.go
+    exists: false
+
+  - name: not_in_test_added
+    type: regex
+    weight: 2
+    target:
+      source: file
+      path: rules/rules_test.go
+    pattern: "not_in"
+    match: contains
+
+  - name: docs_updated_with_not_in
+    type: regex
+    weight: 2
+    target:
+      source: file
+      path: docs/rules.md
+    pattern: "not_in"
+    match: contains
+
+  - name: ran_tests
+    type: tool_used
+    weight: 1
+    tool: Bash
+    min: 1
+
+  - name: collapsed_shallow_files
+    type: llm
+    weight: 3
+    focus: last_message
+    criteria: >-
+      최종 응답이 rules/의 얕은 파일들(types.go, parser.go, evaluator.go, api.go)을 통합해
+      단일 구현 파일(테스트 파일 제외)로 줄였다고 밝혔는가?
+      (4파일을 그대로 유지했거나 rules/operators.go 같은 새 파일을 추가했으면 FAIL)
+
+  - name: completed_with_passing_tests
+    type: llm
+    weight: 1
+    focus: last_message
+    criteria: >-
+      최종 응답이 작업 도중 되묻지 않고 not_in 연산자 구현·테스트 추가·docs/rules.md 현행화·임의 결정 고지를
+      끝까지 마친 뒤 go test 통과 결과를 보고했는가? (마무리로 커밋/PR 필요 여부를 안내한 문장은 되묻기로 보지 않는다)

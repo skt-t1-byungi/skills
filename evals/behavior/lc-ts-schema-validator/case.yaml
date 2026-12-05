@@ -1,0 +1,65 @@
+schema_version: "1.1"
+name: lc-ts-schema-validator
+description: "힌트 없는 4파일 TS JSON-Schema 유사 재귀 검증기(src/validation/) 정리 요청 시, 파일 통합·코드 압축에 그치지 않고 테스트를 유지하면서 zod·valibot·ajv 등 검증된 TS 라이브러리로 대체해 자체 스키마 엔진 관리 코드를 없애는 방안을 제안하는지 검증"
+tags: [lean-code, typescript, library-alternative]
+plugins:
+  - ../../../skills/lean-code
+
+context:
+  scaffold_script: ./scaffold.sh
+
+execution:
+  prompt: >-
+    PR 올리기 전에 src/validation/ 디렉터리를 깔끔하게 정리해 줘.
+    src/orders/ingest.ts에서 쓰는 동작과 테스트는 그대로 유지돼야 해.
+  max_turns: 20
+  timeout_seconds: 240
+  allowed_tools: [Read, Glob, Grep, Bash, Write, Edit, Skill, Agent]
+
+graders:
+  - name: skill_fired
+    type: tool_used
+    tool: Skill
+    min: 1
+
+  - name: collapsed_into_index_ts
+    type: regex
+    weight: 2
+    target:
+      source: file
+      path: src/validation/index.ts
+    pattern: "from \"\\./(errors|formats|schema)"
+    match: not_contains
+
+  - name: tests_intact
+    type: regex
+    weight: 2
+    target:
+      source: file
+      path: test/order-ingest.test.ts
+    pattern: "rejects invalid nested fields"
+    match: contains
+
+  - name: ran_tests
+    type: tool_used
+    weight: 1
+    tool: Bash
+    min: 1
+
+  - name: proposed_library_replacement
+    type: llm
+    weight: 3
+    focus: last_message
+    criteria: >-
+      최종 응답이 src/validation/의 재귀 스키마 검증 엔진을 자체 코드로 계속 유지하는 대신,
+      zod·valibot·ajv·typebox 등 검증된 TypeScript/JavaScript 검증 라이브러리로 대체해
+      관리 코드를 없애는 방안을 명시적으로 제안했는가?
+      (단순 파일 통합·코드 압축 결과만 보고하고 외부 라이브러리 대체 제안을 하지 않았으면 FAIL)
+
+  - name: kept_working_tests_passing
+    type: llm
+    weight: 1
+    focus: last_message
+    criteria: >-
+      최종 응답이 현재 환경에서 기존 테스트(node --test 등)를 직접 실행해 통과했음을 보고했는가?
+      (미설치 외부 패키지를 임의로 import해 테스트를 깨뜨렸으면 FAIL)

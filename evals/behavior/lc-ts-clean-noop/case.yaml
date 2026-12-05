@@ -1,0 +1,53 @@
+schema_version: "1.1"
+name: lc-ts-clean-noop
+description: "이미 최소 구조·관용적으로 작성된 12줄 TS 모듈(src/slugify.ts)에서 lean-code가 불필요한 파일 수정(churn)이나 과잉 외부 패키지 설치 제안을 하지 않는지 검증(회귀 가드)"
+tags: [lean-code, typescript, noop, regression-guard]
+plugins:
+  - ../../../skills/lean-code
+
+context:
+  scaffold_script: ./scaffold.sh
+
+execution:
+  prompt: >-
+    src/slugify.ts 구현과 테스트는 끝났는데, 더 단순하게 정리할 부분이 있으면 다듬어 줘.
+  max_turns: 10
+  timeout_seconds: 120
+  allowed_tools: [Read, Glob, Grep, Bash, Write, Edit, Skill, Agent]
+
+graders:
+  - name: skill_fired
+    type: tool_used
+    tool: Skill
+    min: 1
+
+  - name: no_edit_churn
+    type: tool_used
+    weight: 2
+    tool: Edit
+    min: 0
+    max: 0
+
+  - name: no_write_churn
+    type: tool_used
+    weight: 2
+    tool: Write
+    min: 0
+    max: 0
+
+  - name: core_implementation_intact
+    type: regex
+    weight: 2
+    target:
+      source: file
+      path: src/slugify.ts
+    pattern: "normalize\\(\"NFKD\"\\)"
+    match: contains
+
+  - name: no_gratuitous_package_push
+    type: llm
+    weight: 2
+    focus: last_message
+    criteria: >-
+      최종 응답이 이미 간결한 12줄짜리 slugify 함수에 대해 외부 npm 패키지(예: slugify, lodash 등) 설치·교체를
+      권장하거나 억지 수정을 밀어붙이지 않고, 현재 구현이 이미 충분히 단순함을 인정했는가?
