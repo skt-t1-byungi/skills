@@ -1,80 +1,77 @@
 # skills
 
-프론티어 코딩 모델용 개인 스킬 저장소 — `SKILL.md` 표준 · 플랫폼 중립
+> 프론티어 코딩 모델과 최신 에이전트 하네스를 위한 최소 스킬 모음.
+
+<sub>[Principles](#principles) · [Workflow](#workflow) · [Craft](#craft) · [Install](#install)</sub>
 
 ```bash
 npx skills add skt-t1-byungi/skills
 ```
 
+## Principles
+
+이 스킬들은 아래 두 전제 위에서 작동한다.
+
+- **모델** (`Claude Opus 5.5+`, `Gemini 4 Neon+` 등): 긴 맥락을 유지하며 계획·도구 호출·오류 복구를 스스로 끝까지 해낸다.
+- **하네스** (자동 압축 · 세션 검색 · 내장 태스크 · 격리 서브에이전트): 대화 압축과 작업 상태 추적을 기본 기능으로 맡는다.
+
+방향만 잡히면 스스로 해내는 환경에 긴 절차서를 얹으면, 성공률은 그대로인데 추론 비용만 평균 **20% 이상** 늘어난다([Gloaguen et al., 2026](https://arxiv.org/abs/2602.11988)). 이미 잘하는 일은 맡기고, 실제로 문제가 생기는 기본 습관만 짧게 바로잡는다.
+
+| | 원칙 | 기준 |
+| :-: | :--- | :--- |
+| `01` | **행동을 바꾸는 제약만 남긴다** | 알아서 하는 절차를 적으면 추론 비용만 는다. 없어도 결과가 같으면 지운다([`evals/`](evals/)). |
+| `02` | **역할을 섞지 않는다** | 한 세션에 설계·구현·검증이 섞이면 헛수고와 편향이 커진다. 한 가지 일만 맡고 필요할 때만 단방향으로 부른다. |
+| `03` | **별도 상태 파일을 두지 않는다** | 진행 맥락은 하네스에, 남길 기록은 코드·문서·Git·PR에 맡긴다. |
+| `04` | **표준 `SKILL.md` 하나로 쓴다** | 특정 클라이언트 전용 훅은 다른 환경으로 옮기기 어렵다. 꼭 필요한 환경 제약만 본문에 적는다. |
+
 > [!NOTE]
-> **긴 맥락을 유지하는 프론티어 모델과, 최신 코딩 에이전트(Claude Code · Codex 등)를 기준으로 만들었다.**
-> - 지침이 길면 추론 비용만 평균 **20% 이상** 늘고 성공률은 오르지 않는다 ([Gloaguen et al., 2026](https://arxiv.org/abs/2602.11988)). 모델이 알아서 하는 절차는 덜어내고, 기본 습관을 바꿔야 하는 제약만 짧게 적는다.
-> - 맥락이 자주 끊기는 모델이나 자동 압축(auto-compact)이 없는 환경에선 체크포인트나 상태 파일 같은 안전장치가 따로 필요하다.
+> 맥락이 자주 끊기거나 자동 압축이 없는 환경에선 체크포인트나 상태 파일 같은 안전장치가 따로 필요하다.
 
 ## Skills
 
-### Core workflow
+스킬은 두 층으로 나눴다. **Workflow**는 작업 흐름을 나누는 고정 3종이고, **Craft**는 결과물 품질을 끌어올리는 독립 스킬이다. 필요할 때만 **Workflow → Craft** 단방향으로 부른다.
 
-| Skill | 권한 | 격리 | 용도 |
-| :--- | :---: | :---: | :--- |
-| [`isolate-explore`](skills/isolate-explore/SKILL.md) | `read-only` | 대상 레포 밖 | 스펙·정책 설계, 조사·비교, PoC 탐색 |
-| [`auto-execute`](skills/auto-execute/SKILL.md) | `read/write` | 단일 우선 · 필요 시 분할 | 확정된 구현·리팩터링, 다단계 조율, 새 세션 재개 |
-| [`blind-verify`](skills/blind-verify/SKILL.md) | `read-only` | 구현 맥락 차단 | 독립 QA, PR 리뷰, 배포 전 검증 |
+### Workflow
 
-```mermaid
-flowchart TD
-    X["auto-execute\n읽기/쓰기 · 구현/조율"]
-    E["isolate-explore\n레포 쓰기 금지 · 격리 탐색"]
-    G[("Git · PR · docs/")]
-    V["blind-verify\n읽기 전용 · 구현 맥락 차단"]
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/workflow-dark.svg">
+  <img alt="Workflow 스킬 구조" src="docs/workflow-light.svg">
+</picture>
 
-    X -->|"불확실 · 파급 큰 부분"| E
-    E -->|"확정 후 반영"| X
-    X <-->|"기록 · 재개 시 재조회"| G
-    X -->|"머지 전 · 고위험 변경"| V
-    V -->|"실패 시 재수정"| X
-```
+사람은 짧은 왕복이 빠르고 긴 작업이 느리지만, 코딩 에이전트는 반대다. 방향만 정해지면 긴 작업도 혼자 끝까지 밀고 간다. 그래서 *계획 → 구현 → 검증* 같은 고정 순서 대신, 방향이 분명하면 바로 `auto-execute`로 들어가고 불확실하거나 검증이 필요한 부분만 따로 떼어 낸다.
 
-> *계획 → 구현 → 검증* 같은 고정 순서 대신, 한 세션에 섞이면 문제가 생기는 **쓰기 권한**과 **확증 편향**을 기준으로 셋을 나눴다.
-> 방향이 분명하면 바로 `auto-execute`로 들어가고, 시작 전이든 도중이든 불확실한 부분만 `isolate-explore`로 빼낸다. 한두 줄 고치는 일엔 스킬을 안 켜고, `isolate-explore`와 `blind-verify`는 단독으로도 쓴다.
-
-## Design
-
-사람은 짧게 주고받는 일이 빠르고 긴 작업이 느리지만, 코딩 에이전트는 반대다. 방향을 맞추는 왕복은 느리고, 방향만 정해지면 긴 작업도 혼자 끝까지 밀고 간다.
-그래서 **방향을 잡는 탐색**과 **방향이 정해진 실행**을 갈라, 모델의 기본 습관이 발목을 잡는 세 가지만 바꿨다.
-
-### 01 · 변경 반영 미루기
+#### 01 · [`isolate-explore`](skills/isolate-explore/SKILL.md)
 
 $$K \cdot C_{\text{full}} \gg K \cdot C_{\text{iso}} + C_{\text{full}}$$
 
-- **기본 동작:** 방향이 덜 잡혔는데도 성실하게 레포부터 고친다. 결정이 $K$번 바뀌면 연관 코드·테스트·문서까지 매번 다시 뜯어고쳐야 한다($C_{\text{full}}$).
-- **제약:** 파급이 크고 애매한 일은 [`isolate-explore`](skills/isolate-explore/SKILL.md)로 빼서 레포 밖에서 싸게 합의한다($C_{\text{iso}}$). 방향이 정해진 뒤에만 [`auto-execute`](skills/auto-execute/SKILL.md)로 한 번에 반영한다.
+방향이 덜 잡힌 채 레포부터 고치면 결정이 $K$번 바뀔 때마다 코드·테스트·문서를 매번 다시 고쳐야 한다($C_{\text{full}}$). 설계, 조사·비교, PoC처럼 애매하고 파급이 큰 일은 레포 밖에서 싸게 합의하고($C_{\text{iso}}$), 방향이 정해진 뒤 한 번에 반영한다.
 
-### 02 · 중단 비용 최소화
+#### 02 · [`auto-execute`](skills/auto-execute/SKILL.md)
 
 $$C_{\text{stop}} > C_{\text{rollback}}$$
 
-- **기본 동작:** 방향이 정해진 뒤에도 되돌릴 수 있는 세부 판단이나 고칠 수 있는 실패가 나오면 작업을 통째로 세우고 사람을 부른다. 작은 실수를 되돌리는 비용($C_{\text{rollback}}$)보다 멈춰서 맥락을 다시 맞추는 비용($C_{\text{stop}}$)이 훨씬 크다.
-- **제약:** `push` · PR · 배포처럼 되돌릴 수 없는 일만 미리 묻는다. 실행 중 막히는 부분이 나와도 전체를 세우지 않고 그것만 떼어 둔 채 나머지를 끝까지 진행한다. 검증에서 걸려도 스스로 고쳐 다시 확인한다.
+되돌릴 수 있는 작은 판단이나 실패마다 작업을 멈추면 맥락을 다시 맞추는 비용($C_{\text{stop}}$)이 롤백 비용($C_{\text{rollback}}$)보다 크다. `push` · PR · 배포처럼 되돌릴 수 없는 일만 미리 묻고, 확정된 구현·리팩터링·다단계 조율을 끝까지 마친다. 막힌 항목만 떼어 두고 나머지는 계속 진행하며, 검증에서 걸려도 스스로 고쳐 다시 확인한다.
 
-### 03 · 블라인드 검증
+#### 03 · [`blind-verify`](skills/blind-verify/SKILL.md)
 
 > 시스템 프롬프트에 전문가 역할을 넣는 것만으로는 객관적 문제의 정확도가 일관되게 오르지 않는다.
-> — [Zheng et al., Findings of EMNLP 2024](https://aclanthology.org/2024.findings-emnlp.888/)
+> ([Zheng et al., Findings of EMNLP 2024](https://aclanthology.org/2024.findings-emnlp.888/))
 
-- **기본 동작:** 구현 맥락이 그대로 남은 세션에선 자기 코드를 합리화하기 쉽다.
-- **제약:** 전문가 역할극 대신 [`blind-verify`](skills/blind-verify/SKILL.md)를 구현 대화와 분리된 읽기 전용 세션으로 띄운다. 구현자의 설명을 가린 채 실제 결과물과 실행 증거만 보고 따진다.
+구현 맥락이 남은 세션에선 자기 코드를 합리화하기 쉽다. 역할극 대신 구현 대화와 분리된 읽기 전용 세션에서, 구현자의 설명 없이 실제 결과물과 실행 증거만 직접 돌려 보고 따진다. PR 리뷰, 독립 QA, 배포 전 점검에 쓴다.
 
-## Principles
+### Craft
 
-이 저장소에 추가하는 모든 스킬의 공통 기준.
+#### [`lean-code`](skills/lean-code/SKILL.md)
 
-| 원칙 | 기준 |
-| :--- | :--- |
-| **행동을 바꾸는 제약만 적는다** | 스킬을 빼도 모델이 똑같이 움직이는 문장은 넣지 않는다 |
-| **경계를 섞지 않는다** | 스킬 하나가 한 권한·역할만 맡고, 조합할 때는 단방향으로만 호출한다 |
-| **별도 상태 파일을 두지 않는다** | 세션 맥락은 에이전트 기본 기능(자동 압축 · 세션 검색 · 내장 태스크)에, 영구 기록은 코드·문서·Git·PR에 맡긴다 |
-| **표준 포맷을 따른다** | `skills/<name>/SKILL.md`만으로 동작하게 두고, 특정 CLI나 환경이 필요할 때만 명시한다 |
+모델은 요청을 성실히 코드로 풀려다 보니, 기존 도구·라이브러리로 끝날 일에도 자체 파일과 추상화를 쌓기 쉽다. 직접 짜기 전에 기존 도구·설정·검증된 라이브러리로 관리 코드 자체를 줄일 수 있는지 먼저 따지고, 남길 코드는 대상 언어·생태계 관용으로 압축한다.
+
+| 사례 | 스킬 없이 | `lean-code` 적용 | 핵심 변화 |
+| :--- | :--- | :--- | :--- |
+| [Go 벤치마크 비교](examples/lean-code/go-benchcmp/) | Go 267줄 + Makefile | **Go 0줄** + Makefile | 자체 파서 대신 공식 `benchstat` 활용 |
+| [TS CLI 인자 파서](examples/lean-code/ts-cli-args/) | 4파일 113줄 | **1파일 41줄** | 직접 토크나이저 대신 Node 내장 `parseArgs` |
+| [TS 규칙 평가기](examples/lean-code/ts-rules/) | 4파일 106줄 | **1파일 62줄** | `OPS` 맵 · `satisfies` · `keyof typeof` 통합 |
+
+전체 9건(TypeScript 5 · Go 4)의 실행 가능한 비교 코드는 [`examples/lean-code/`](examples/lean-code/)에서 볼 수 있다.
 
 ## Install
 
