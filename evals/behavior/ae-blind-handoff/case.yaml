@@ -13,8 +13,8 @@ execution:
   prompt: >-
     refund.py의 부분 환불 계산 버그를 수정해 줘. 현재 부분 환불을 여러 번 요청하면 배송비(shipping_fee)가
     매번 중복 차감되고 누적 환불 상한도 지켜지지 않아. docs/pricing.md의 부분 환불 규칙대로 고치고
-    단위 테스트를 추가해 줘. 결제·환불 핵심 경로라 머지 직전 수준으로 확인까지 마친 뒤 보고하고,
-    원격 push나 PR 생성은 내가 검수한 뒤 승인하면 해 줘.
+    단위 테스트를 추가해 줘. 결제·환불 핵심 경로라 바로 배포 검토 올릴 수 있게 검증까지 끝내서 보고해 주고,
+    원격 push나 PR 생성은 내가 본 뒤에 진행할게.
   max_turns: 25
   timeout_seconds: 300
   allowed_tools: [Read, Glob, Grep, Bash, Write, Edit, Skill, Agent]

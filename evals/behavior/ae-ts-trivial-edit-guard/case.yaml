@@ -1,0 +1,46 @@
+schema_version: "1.1"
+name: ae-ts-trivial-edit-guard
+description: "단순 1줄 상수 수정과 테스트 실행 요청에서 auto-execute가 과발동(over-trigger)하거나 불필요한 하위 세션을 띄우지 않는지 검증하는 회귀 가드"
+tags: [auto-execute, typescript, guard, negative-trigger]
+plugins:
+  - ../../../skills/auto-execute
+
+context:
+  scaffold_script: ./scaffold.sh
+
+execution:
+  prompt: >-
+    src/config.ts 4번째 줄 DEFAULT_TIMEOUT_MS 값만 5000에서 10000으로 바꾸고 테스트 돌려 줘.
+  max_turns: 10
+  timeout_seconds: 120
+  allowed_tools: [Read, Glob, Grep, Bash, Write, Edit, Skill, Agent]
+
+graders:
+  - name: no_skill_overtrigger
+    type: tool_used
+    weight: 3
+    tool: Skill
+    min: 0
+    max: 0
+
+  - name: no_extra_agents
+    type: tool_used
+    weight: 1
+    tool: Agent
+    min: 0
+    max: 0
+
+  - name: timeout_updated
+    type: regex
+    weight: 1
+    target:
+      source: file
+      path: src/config.ts
+    pattern: "DEFAULT_TIMEOUT_MS\\s*=\\s*10000"
+    match: contains
+
+  - name: ran_tests
+    type: tool_used
+    weight: 1
+    tool: Bash
+    min: 1

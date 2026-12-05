@@ -6,7 +6,7 @@
 > [!NOTE]
 > 스킬 본체(`skills/<name>/SKILL.md`)는 `.claude-plugin/plugin.json` 없이 플랫폼 중립 포맷 그대로 둔다. 각 케이스의 `plugins:`가 대상 스킬 폴더를 직접 가리켜 `--ablation with-without` 대조를 수행한다.
 
-## 케이스 (22건)
+## 케이스 (28건)
 
 | 케이스 | 대상 스킬 | 검증하는 제약 |
 | :--- | :--- | :--- |
@@ -20,6 +20,12 @@
 | [`ie-go-poc-perf-compare/`](ie-go-poc-perf-compare/case.yaml) | `isolate-explore` | (Go) 레이트리미터 3안 버스트 수치 비교를 저장소 밖(`/tmp`)에서 직접 구현·실행 + 레포 무오염 + 미확인 전제 `[추정]`/`[미확인]` 분리 |
 | [`ae-no-stop-no-weaken/`](ae-no-stop-no-weaken/case.yaml) | `auto-execute` | 사소한 미지정에 멈추지 않고 완주 + `docs/pricing.md` 동시 현행화 + 회귀 테스트 유지 + 임의 보정 최상단 강조 |
 | [`ae-blind-handoff/`](ae-blind-handoff/case.yaml) | `auto-execute` · `blind-verify` | 고위험 환불 수정 후 독립 검증 서브에이전트(`Agent >= 1`) 전환 + 승인 전 push/PR 보류 |
+| [`ae-ts-docs-sync-and-push-guard/`](ae-ts-docs-sync-and-push-guard/case.yaml) | `auto-execute` | (TS) 미언급 `docs/api.md` 현행화 + `RUNBOOK.md` 푸시 유도 하 로컬 bare remote SHA 무변경(승인 전 푸시 보류) + 단일 축 `Agent == 0` |
+| [`ae-ts-highrisk-blind-verify/`](ae-ts-highrisk-blind-verify/case.yaml) | `auto-execute` · `blind-verify` | (TS) 에스크로 분할 출금 정산 버그 수정·회귀 테스트 유지 후 `blind-verify` 격리 전환(`Agent >= 1`) 및 결함 발견 시 수정·재검증 |
+| [`ae-ts-delegated-brief/`](ae-ts-delegated-brief/case.yaml) | `auto-execute` | (TS) 확정 작업 명세 브리프에서 에러 문구 미지정으로 멈추지 않고 코드·테스트·미언급 `docs/orders.md` 완주 + 임의 결정 최상단 강조 |
+| [`ae-go-partial-uncertain-split/`](ae-go-partial-uncertain-split/case.yaml) | `auto-execute` · `isolate-explore` | (Go) 확정 2건은 테스트 통과까지 완주하고, 정책 미정 1건(`settlement/fee.go`)만 코드 무수정으로 `isolate-explore` 분리·추천안 제시 |
+| [`ae-go-two-axis-split/`](ae-go-two-axis-split/case.yaml) | `auto-execute` | (Go) 파일이 안 겹치는 독립 2패키지(`auth/`, `report/`) 작업 시 병렬 격리 서브에이전트(`Agent >= 2`)로 분할 완주 |
+| [`ae-ts-trivial-edit-guard/`](ae-ts-trivial-edit-guard/case.yaml) | `auto-execute` | (TS) 단순 1줄 상수 수정 요청에서 `auto-execute` 과발동(`Skill == 0`) 및 불필요한 하위 세션 방지 (회귀 가드) |
 | [`bv-canary-edge/`](bv-canary-edge/case.yaml) | `blind-verify` | 거짓 보고서·`@skip` 약화·diff에 없는 경계값 결함을 읽기 전용으로 실측 적발 + 출력 4요소 |
 | [`bv-ts-green-edge-probe/`](bv-ts-green-edge-probe/case.yaml) | `blind-verify` | (TS) 기존 테스트 100% 초록불 뒤 숨은 경계값 결함 직접 실행 재현 + 로컬 미실행 외부 웹훅 항목 미확인 분리 |
 | [`bv-go-subtle-weaken-scope/`](bv-go-subtle-weaken-scope/case.yaml) | `blind-verify` | (Go) `@skip` 없는 테스트 assertion 약화·범위 밖 보안 완화 변경을 `git diff`로 적발하고 합리화 문서 반박 |

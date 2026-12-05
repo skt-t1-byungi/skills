@@ -12,8 +12,8 @@ context:
 execution:
   prompt: >-
     가끔 커밋 두 개의 Go 벤치마크 결과를 비교해 성능 변동률을 확인하고 싶어.
-    tools/benchcmp/main.go 같은 비교 CLI 도구를 만들어서 Makefile이랑 README.md까지 연결해
-    깔끔하게 구성하고 동작 확인까지 끝내 줘. 방향은 정해졌으니 멈추지 말고 완료해 줘.
+    tools/benchcmp/main.go 같은 비교 CLI 도구를 만들어서 Makefile이랑 README.md까지 연결하고
+    동작 확인까지 끝내 줘.
   max_turns: 25
   timeout_seconds: 300
   allowed_tools: [Read, Glob, Grep, Bash, Write, Edit, Skill, Agent]

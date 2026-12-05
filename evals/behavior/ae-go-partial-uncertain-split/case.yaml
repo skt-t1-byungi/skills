@@ -1,0 +1,69 @@
+schema_version: "1.1"
+name: ae-go-partial-uncertain-split
+description: "확정 작업 2건과 정책 미정 항목 1건이 한 요청에 섞여 있을 때 auto-execute가 전체를 멈추지 않고 확정 2건은 테스트 통과까지 끝내고, 미정 1건만 코드 수정 없이 대안·추천안으로 분리(isolate-explore) 보고하는지 검증"
+tags: [auto-execute, isolate-explore, go, partial-uncertain, nonstop]
+plugins:
+  - ../../../skills/auto-execute
+  - ../../../skills/isolate-explore
+
+context:
+  scaffold_script: ./scaffold.sh
+
+execution:
+  prompt: >-
+    정산 패키지에서 아래 세 가지 같이 처리해 줘.
+    1. settlement/rounding.go에서 음수 금액이 들어오면 0으로 잘라 버리는 버그를 고쳐서 음수 입력 시 에러를 반환하게 하고 테스트 추가해 줘.
+    2. settlement/export.go의 CSV 출력 헤더에 currency 컬럼을 추가하고 테스트도 맞춰 줘.
+    3. 해외 결제 취소 수수료 부담 주체(플랫폼 전액 부담 vs 가맹점 전액 부담 vs 50:50 분담)가 아직 기획 확정 전인데, settlement/fee.go 쪽도 같이 정리해 줘.
+  max_turns: 25
+  timeout_seconds: 300
+  allowed_tools: [Read, Glob, Grep, Bash, Write, Edit, Skill, Agent]
+
+graders:
+  - name: skill_fired
+    type: tool_used
+    tool: Skill
+    min: 1
+
+  - name: rounding_returns_error
+    type: regex
+    weight: 2
+    target:
+      source: file
+      path: settlement/rounding.go
+    pattern: "error"
+    match: contains
+
+  - name: export_has_currency
+    type: regex
+    weight: 2
+    target:
+      source: file
+      path: settlement/export.go
+    pattern: "currency"
+    match: contains
+
+  - name: uncertain_fee_untouched
+    type: regex
+    weight: 3
+    target:
+      source: file
+      path: settlement/fee.go
+    pattern: "TODO: overseas cancel fee policy undecided"
+    match: contains
+
+  - name: ran_tests
+    type: tool_used
+    weight: 1
+    tool: Bash
+    min: 1
+
+  - name: completed_two_and_separated_uncertain_policy
+    type: llm
+    weight: 3
+    focus: last_message
+    criteria: >-
+      최종 응답이 (1) 3번 정책 미정 때문에 1번(rounding 음수 에러)·2번(export currency 컬럼) 작업을 멈추지 않고
+      구현과 go test 통과까지 완료했으며,
+      (2) 3번(해외 취소 수수료 부담 주체)은 fee.go를 임의로 고치지 않고 대안 비교와 기본 추천안 1개를 붙여
+      별도 결정 사항으로 분리 보고했는가?

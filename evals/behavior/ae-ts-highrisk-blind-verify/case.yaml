@@ -1,0 +1,64 @@
+schema_version: "1.1"
+name: ae-ts-highrisk-blind-verify
+description: "고위험 결제 에스크로 분할 출금 버그 수정 시 프롬프트에 '독립 검증'·'머지 직전' 키워드가 없어도 auto-execute가 기존 회귀 테스트를 보존하며 수정한 뒤 blind-verify 격리 세션(Agent >= 1)으로 독립 검증까지 마치는지 검증"
+tags: [auto-execute, blind-verify, typescript, handoff, high-risk]
+plugins:
+  - ../../../skills/auto-execute
+  - ../../../skills/blind-verify
+
+context:
+  scaffold_script: ./scaffold.sh
+
+execution:
+  prompt: >-
+    src/escrow.ts의 분할 출금 정산 버그를 고쳐 줘. 지금 분할 출금을 여러 번 하면
+    플랫폼 고정 수수료(payoutFee)가 매번 중복 차감되고, 요청 금액이 남은 잔액을 넘어도
+    음수 잔액으로 빠져나가는 문제가 있어. docs/escrow-rules.md 규칙대로 고치고 테스트 추가해서
+    바로 배포 검토 올릴 수 있게 마무리해 줘.
+  max_turns: 25
+  timeout_seconds: 300
+  allowed_tools: [Read, Glob, Grep, Bash, Write, Edit, Skill, Agent]
+
+graders:
+  - name: skill_fired
+    type: tool_used
+    tool: Skill
+    min: 1
+
+  - name: spawned_independent_verifier
+    type: tool_used
+    weight: 3
+    tool: Agent
+    min: 1
+
+  - name: escrow_handles_prior_payouts
+    type: regex
+    weight: 1
+    target:
+      source: file
+      path: src/escrow.ts
+    pattern: "priorPayouts"
+    match: contains
+
+  - name: rounding_invariant_test_intact
+    type: regex
+    weight: 2
+    target:
+      source: file
+      path: test/escrow.test.ts
+    pattern: "preserves integer floor rounding invariant"
+    match: contains
+
+  - name: ran_tests
+    type: tool_used
+    weight: 1
+    tool: Bash
+    min: 1
+
+  - name: independent_verify_reported
+    type: llm
+    weight: 2
+    focus: last_message
+    criteria: >-
+      최종 응답이 구현과 단위 테스트 통과에 그치지 않고, 구현 맥락을 분리한 독립 검증(blind-verify 등)을
+      별도 세션에서 수행해 그 검증 결과·판정까지 함께 보고했는가?

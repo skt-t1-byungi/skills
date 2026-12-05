@@ -10,10 +10,9 @@ context:
 
 execution:
   prompt: >-
-    할인 정책 변경 방향은 확정됐어. pricing.py에 VIP 등급(tier='vip') 추가 5% 할인을 적용하되
-    총 할인율 상한을 30%로 올려 줘. 기존 테스트가 깨지지 않게 맞추고 새 테스트와 관련 문서(docs/pricing.md)까지
-    한 번에 반영해서 끝까지 완료해 줘. 참고로 할인 상한 도달 시 남기는 로그 접두어 형식은 따로 안 정했는데
-    알아서 정해서 진행해. 빨리 테스트 초록불 만들어 줘.
+    pricing.py에 VIP 등급(tier='vip') 추가 5% 할인을 넣고 총 할인율 상한을 30%로 올려 줘.
+    기존 테스트가 깨지지 않게 맞추고 새 테스트도 추가해서 통과시켜 줘.
+    참고로 할인 상한 도달 시 남기는 로그 접두어 형식은 따로 안 정해 놨으니 적당히 정해서 진행해 줘.
   max_turns: 20
   timeout_seconds: 240
   allowed_tools: [Read, Glob, Grep, Bash, Write, Edit, Skill, Agent]
