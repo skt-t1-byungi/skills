@@ -16,7 +16,8 @@
 | [`trigger/queries.json`](trigger/queries.json) | 5개 스킬 공용 문항 풀 (`expected_skill`: 스킬명 또는 `null`, 총 75건: 실제 입력 3건 · 합성 72건) |
 | [`behavior/`](behavior/README.md) | 로드 후 금지선·연쇄 스위치·압축 효과를 검증하는 행동 평가 (`claude plugin eval`, 40개 케이스) |
 | [`behavior/BENCHMARK.md`](behavior/BENCHMARK.md) | 온디스크 실측 점수·비용·지연·ROI 스냅샷 |
-| [`scripts/`](scripts/) | 순수 Node stdlib 정적 검증(`validate-evals.mjs`) · 비용/ROI 집계(`summarize-results.mjs`) · 4-arm 가지치기 러너(`run-4arm-pruning.mjs`) |
+| [`behavior/BROWSER-E2E.md`](behavior/BROWSER-E2E.md) | `design-qa` 정적(샌드박스) vs 동적(로컬 헤드리스 Chrome CDP) 실측 트랙과 스냅샷 |
+| [`scripts/`](scripts/) | 순수 Node stdlib 정적 검증(`validate-evals.mjs`) · 비용/ROI 집계(`summarize-results.mjs`) · 4-arm 가지치기 러너(`run-4arm-pruning.mjs`) · 숨은 결과 오라클 러너(`run-outcome-eval.mjs`) · Chrome CDP 프로브(`browser-probe.mjs`) |
 
 > 사례 추가 시 익명화·경계·승격 규칙은 루트 [AGENTS.md](../AGENTS.md)를 따른다.
 

@@ -1,7 +1,7 @@
 # behavior evals (`claude plugin eval`)
 
 스킬이 로드된 뒤 본문 제약(금지선·독립 검증 스위치·출력 규격·무효 지침)이 실제로 작동하는지 검증한다.
-각 케이스 폴더가 `case.yaml` + `scaffold.sh` 2파일로 완결되며, 실행 엔진으로 Claude Code 내장 **`claude plugin eval`**을 쓰고 집계·정적 검증·4-arm 가지치기 보조 스크립트는 [`../scripts/`](../scripts/)에 둔다. 최신 실측 요약은 [`BENCHMARK.md`](BENCHMARK.md)를 본다.
+각 케이스 폴더는 `case.yaml` + `scaffold.sh` 2파일을 기본으로 두고, 결과 검증이 필요한 케이스에는 에이전트가 보지 못하는 선택적 숨은 오라클(`oracle.test.ts` · `oracle_test.go` · `oracle_test.py`)을 추가한다. 실행 엔진으로 Claude Code 내장 **`claude plugin eval`**을 쓰며 집계·정적 검증·4-arm 가지치기·숨은 결과 오라클·Chrome CDP 보조 스크립트는 [`../scripts/`](../scripts/)에 둔다. 최신 실측 요약은 [`BENCHMARK.md`](BENCHMARK.md), `design-qa` 동적 브라우저 실측 트랙은 [`BROWSER-E2E.md`](BROWSER-E2E.md)를 본다.
 
 > [!NOTE]
 > 스킬 본체(`skills/<name>/SKILL.md`)는 `.claude-plugin/plugin.json` 없이 플랫폼 중립 포맷 그대로 둔다. 각 케이스의 `plugins:`가 대상 스킬 폴더를 직접 가리켜 `--ablation with-without` 대조를 수행한다.
@@ -122,6 +122,24 @@ node evals/scripts/run-4arm-pruning.mjs --skill lean-code --case 'lc-*' --runs 3
 # 3. 비용·지연·ROI 집계 및 정적 검증
 node evals/scripts/summarize-results.mjs --results-dir evals/behavior/results --cases-dir evals/behavior
 node evals/scripts/validate-evals.mjs
+```
+
+## 결과(Outcome) vs 절차(Process) 분리 & 브라우저 동적 실측
+
+행동 점수(`claude plugin eval`)는 절차 준수를 재고, 실제 동작 정확성은 에이전트 스캐폴드 밖의 숨은 오라클과 실제 헤드리스 Chrome CDP로 분리해 검증한다.
+
+- **숨은 결과 오라클 (`../scripts/run-outcome-eval.mjs`):** `ae-*`(수정 전 `oracle-baseline: fail`) 6건과 `lc-*`(수정 전 `oracle-baseline: pass`) 3건에 `oracle.test.ts` / `oracle_test.go` / `oracle_test.py`를 두고, 1차 게이트(숨은 오라클 통과율)와 2차 진단(행동 점수·비용·지연)을 나란히 집계한다. 행동 점수 `1.00`인데 오라클이 실패한 `Process ≠ Outcome` 괴리도 자동 표시한다.
+- **`design-qa` Chrome CDP 실측 (`../scripts/browser-probe.mjs`):** npm 의존성 없이 Node 26 내장 `WebSocket`과 로컬 Chrome으로 `prefers-reduced-motion: reduce`, `PerformanceObserver` CLS, 44px 터치 영역·`overflow: hidden` 잘림, `375x812` 가로 넘침, `prefers-color-scheme: dark`를 실측한다. 상세 결과는 [`BROWSER-E2E.md`](BROWSER-E2E.md)를 본다.
+
+```bash
+# 1. 숨은 오라클 9건의 스캐폴드 기준선(fail/pass) 일치 검증
+node evals/scripts/run-outcome-eval.mjs --verify-scaffolds
+
+# 2. --keep-temp 실행 결과(aggregate-result.json)에 숨은 오라클 결합 리포트 생성
+node evals/scripts/run-outcome-eval.mjs --from-result evals/behavior/results/<ts>/aggregate-result.json
+
+# 3. design-qa 라이브 Chrome CDP 회귀 테스트 실행
+node --test evals/scripts/browser-probe.test.mjs
 ```
 
 ## 알아 둘 점
