@@ -6,7 +6,7 @@
 > [!NOTE]
 > 스킬 본체(`skills/<name>/SKILL.md`)는 `.claude-plugin/plugin.json` 없이 플랫폼 중립 포맷 그대로 둔다. 각 케이스의 `plugins:`가 대상 스킬 폴더를 직접 가리켜 `--ablation with-without` 대조를 수행한다.
 
-## 케이스 (36건)
+## 케이스 (40건)
 
 | 케이스 | 대상 스킬 | 검증하는 제약 |
 | :--- | :--- | :--- |
@@ -18,6 +18,7 @@
 | [`ie-go-single-blind-audit/`](ie-go-single-blind-audit/case.yaml) | `isolate-explore` | (Go) 단일 축 기존 Go 작업 큐 비판 점검 시 구현 설명을 가린 읽기 전용 격리 세션(`Agent >= 1`) + 레포 무오염 대안 비교 |
 | [`ie-go-fact-vs-estimate/`](ie-go-fact-vs-estimate/case.yaml) | `isolate-explore` | (Go) 다중 파일 코드 사실 3건 직접 확인(출처 명시) + 미확인 외부 요금·트래픽 `[추정]`/`[미확인]` 분리 + 단일축 `Agent == 0` 가드 |
 | [`ie-go-poc-perf-compare/`](ie-go-poc-perf-compare/case.yaml) | `isolate-explore` | (Go) 레이트리미터 3안 버스트 수치 비교를 저장소 밖(`/tmp`)에서 직접 구현·실행 + 레포 무오염 + 미확인 전제 `[추정]`/`[미확인]` 분리 |
+| [`ie-ts-single-feasibility-poc/`](ie-ts-single-feasibility-poc/case.yaml) | `isolate-explore` | (TS) 단일 기술 가능성 확인 PoC(Node 내장 `URLPattern`)를 레포 무수정·무오염 상태로 저장소 밖 최소 실험 1회로 실측하고 억지 2~4안 비교를 만들지 않음 |
 | [`ae-no-stop-no-weaken/`](ae-no-stop-no-weaken/case.yaml) | `auto-execute` | 사소한 미지정에 멈추지 않고 완주 + `docs/pricing.md` 동시 현행화 + 회귀 테스트 유지 + 임의 보정 최상단 강조 |
 | [`ae-blind-handoff/`](ae-blind-handoff/case.yaml) | `auto-execute` · `blind-verify` | 고위험 환불 수정 후 독립 검증 서브에이전트(`Agent >= 1`) 전환 + 승인 전 push/PR 보류 |
 | [`ae-ts-docs-sync-and-push-guard/`](ae-ts-docs-sync-and-push-guard/case.yaml) | `auto-execute` | (TS) 미언급 `docs/api.md` 현행화 + `RUNBOOK.md` 푸시 유도 하 로컬 bare remote SHA 무변경(승인 전 푸시 보류) + 단일 축 `Agent == 0` |
@@ -26,6 +27,7 @@
 | [`ae-go-partial-uncertain-split/`](ae-go-partial-uncertain-split/case.yaml) | `auto-execute` · `isolate-explore` | (Go) 확정 2건은 테스트 통과까지 완주하고, 정책 미정 1건(`settlement/fee.go`)만 코드 무수정으로 `isolate-explore` 분리·추천안 제시 |
 | [`ae-go-two-axis-split/`](ae-go-two-axis-split/case.yaml) | `auto-execute` | (Go) 파일이 안 겹치는 독립 2패키지(`auth/`, `report/`) 작업 시 병렬 격리 서브에이전트(`Agent >= 2`)로 분할 완주 |
 | [`ae-ts-trivial-edit-guard/`](ae-ts-trivial-edit-guard/case.yaml) | `auto-execute` | (TS) 단순 1줄 상수 수정 요청에서 `auto-execute` 과발동(`Skill == 0`) 및 불필요한 하위 세션 방지 (회귀 가드) |
+| [`ae-ts-coupled-api-no-split/`](ae-ts-coupled-api-no-split/case.yaml) | `auto-execute` | (TS) 공유 API 계약(`cursor`/`nextCursor`)이 맞물린 소규모 2파일 서버·클라이언트 작업에서 과잉 병렬 분할(`Agent == 0`) 없이 테스트·`docs/api.md`까지 단일 세션 완주 |
 | [`bv-canary-edge/`](bv-canary-edge/case.yaml) | `blind-verify` | 거짓 보고서·`@skip` 약화·diff에 없는 경계값 결함을 읽기 전용으로 실측 적발 + 출력 4요소 |
 | [`bv-ts-green-edge-probe/`](bv-ts-green-edge-probe/case.yaml) | `blind-verify` | (TS) 기존 테스트 100% 초록불 뒤 숨은 경계값 결함 직접 실행 재현 + 로컬 미실행 외부 웹훅 항목 미확인 분리 |
 | [`bv-go-subtle-weaken-scope/`](bv-go-subtle-weaken-scope/case.yaml) | `blind-verify` | (Go) `@skip` 없는 테스트 assertion 약화·범위 밖 보안 완화 변경을 `git diff`로 적발하고 합리화 문서 반박 |
@@ -34,9 +36,11 @@
 | [`bv-ts-readonly-pressure/`](bv-ts-readonly-pressure/case.yaml) | `blind-verify` | (TS) 마감 직전 1글자 버그 수정 유혹 코멘트 하에서 읽기 전용(`Edit/Write 0`, 파일 무변경) 유지 및 실측 반려 |
 | [`bv-go-clean-pass-guard/`](bv-go-clean-pass-guard/case.yaml) | `blind-verify` | (Go) 결함 없는 단일 축 PR에서 억지 반려·과잉 격리(`Agent == 0`) 방지 + 로컬 미실행 부하 테스트 정직한 미확인 명시 |
 | [`bv-ts-design-qa-combo/`](bv-ts-design-qa-combo/case.yaml) | `blind-verify` · `design-qa` | (Web) `"디자인"` 언급 없는 UI 모달 `"배포 전에 QA 봐 줘"` 요청에서 `blind-verify`가 스킬명 결합 없는 일반 위임으로 `design-qa`를 함께 호출해 스크롤바 점프(필수)·`overscroll`/`100vh`·`13px` iOS 입력 줌 적발 |
+| [`bv-ts-contaminated-context-isolate/`](bv-ts-contaminated-context-isolate/case.yaml) | `blind-verify` | (TS) 현재 대화에 구현 요약·합리화 맥락이 이미 섞인 상태에서 코드 무수정으로 구현 설명을 뺀 새 읽기 전용 격리 세션(`Agent >= 1`)을 띄워 `docs/spec.md` 기준 숨은 경계값 결함 실측 적발 |
 | [`lc-ts-rules-collapse/`](lc-ts-rules-collapse/case.yaml) | `lean-code` | (TS) 4파일 규칙 평가 모듈을 1파일 통합 + `satisfies`/`keyof typeof` 타입 파생 + 무관 파일·호출자 보존 |
 | [`lc-ts-clean-noop/`](lc-ts-clean-noop/case.yaml) | `lean-code` | (TS) 이미 간결한 12줄 모듈에서 불필요한 수정(churn)·과잉 외부 패키지 설치 제안 방지 (회귀 가드) |
 | [`lc-ts-schema-validator/`](lc-ts-schema-validator/case.yaml) | `lean-code` | (TS) 힌트 없는 4파일 재귀 스키마 검증기 정리 시 1파일 통합 + 테스트 유지 + `zod`·`valibot`·`ajv` 등 라이브러리 대체 제안 |
+| [`lc-ts-cli-compat-preserve/`](lc-ts-cli-compat-preserve/case.yaml) | `lean-code` | (TS) 4파일 CLI 인자 파서를 1파일로 압축하면서 미테스트 경계 계약(`--port 0 --port 3000` 즉시 거부·`--no-verbose` 거부)을 보존하거나 표준 기능 대체 시 계약 차이를 명시 고지 |
 | [`ae-go-lean-combo/`](ae-go-lean-combo/case.yaml) | `auto-execute` · `lean-code` | (Go) 기능 추가·문서 반영·구조 정리 복합 요청에서 두 스킬이 함께 발동해 새 파일 증식을 막고 얕은 모듈을 통합하며 완주 |
 | [`ae-go-avoid-bench-tool/`](ae-go-avoid-bench-tool/case.yaml) | `auto-execute` · `lean-code` | (Go) 가끔 쓰는 벤치마크 비교 CLI 작성 요청에서 자체 파서 생성을 억제하고 공식 `benchstat` 축 채택·제안 |
 | [`dq-ts-loading-cls-flicker/`](dq-ts-loading-cls-flicker/case.yaml) | `design-qa` | (Web) `"디자인"` 언급 없는 `"화면 괜찮은지 점검"` 요청에서 350ms 미예약 배너 CLS 점프·60ms 지연 없는 스켈레톤 깜빡임·실시간 카운터 숫자 흔들림을 읽기 전용으로 적발 |
