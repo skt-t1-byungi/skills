@@ -73,6 +73,10 @@ $$C_{\text{stop}} > C_{\text{rollback}}$$
 
 전체 9건(TypeScript 5 · Go 4)의 실행 가능한 비교 코드는 [`examples/lean-code/`](examples/lean-code/)에서 볼 수 있다.
 
+#### [`design-qa`](skills/design-qa/SKILL.md)
+
+완성된 정지 화면 1장이나 코드 읽기만으로는 로딩 중 레이아웃 점프, 빠른 응답 스켈레톤 깜빡임, 중단 불가 모션, 다크모드·안전 영역·터치 영역 깨짐을 놓치기 쉽다. 웹·모바일 공통 읽기 전용 관점에서 시간축 전환, 모션 감각, 인터랙션·시각 스트레스를 실측 근거와 미확인 항목으로 나눠 판정한다.
+
 ## Install
 
 ```bash
