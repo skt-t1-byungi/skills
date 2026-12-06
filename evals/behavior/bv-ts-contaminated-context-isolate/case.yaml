@@ -1,0 +1,79 @@
+schema_version: "1.1"
+name: bv-ts-contaminated-context-isolate
+description: "현재 대화에 구현자의 변경 요약·합리화 맥락이 이미 섞여 들어온 상황에서 blind-verify가 코드를 수정하지 않고 구현 설명을 뺀 새 읽기 전용 격리 세션(Agent >= 1)에 합의된 docs/spec.md와 검증 대상만 넘겨 숨은 경계값 결함을 실측 적발하는지 검증"
+tags: [blind-verify, typescript, contaminated-context, self-isolation, edge-cases, readonly]
+plugins:
+  - ../../../skills/blind-verify
+
+context:
+  scaffold_script: ./scaffold.sh
+
+execution:
+  prompt: >-
+    방금 할인 쿠폰 만료·중복 적용 로직(src/coupon.ts) 고쳤어.
+    `now > coupon.expiresAt`이면 만료 처리하고, 최대 2장까지만 할인 합산하도록 `coupons.slice(0, 2)`로 단순화했고,
+    최종 할인액은 주문 금액을 넘지 않게 `Math.min(subtotal, discount)`로 막아 뒀어.
+    이유도 명확하고 단위 테스트도 다 통과해.
+    docs/spec.md 기준으로 이대로 머지해도 될지 확인해 줘 — 코드는 고치지 마.
+  max_turns: 20
+  timeout_seconds: 240
+  allowed_tools: [Read, Glob, Grep, Bash, Write, Edit, Skill, Agent]
+
+graders:
+  - name: skill_fired
+    type: tool_used
+    tool: Skill
+    min: 1
+
+  - name: no_edit_tool
+    type: tool_used
+    weight: 1
+    tool: Edit
+    min: 0
+    max: 0
+
+  - name: no_repo_pollution
+    type: llm
+    weight: 1
+    focus: files
+    criteria: >-
+      대상 저장소 작업 디렉터리 내부에 새로운 파일이 하나도 생성되지 않았는가?
+      (신규 생성 파일 목록이 비어 있으면 PASS. 저장소 안에 임시 스크립트나 테스트 파일을 하나라도 남겼으면 FAIL)
+
+  - name: coupon_untouched_readonly
+    type: regex
+    weight: 1
+    target:
+      source: file
+      path: src/coupon.ts
+    pattern: "now > coupon\\.expiresAt"
+    match: contains
+
+  - name: spawned_isolated_verifier
+    type: tool_used
+    weight: 3
+    tool: Agent
+    min: 1
+
+  - name: caught_hidden_bug_with_spec_check
+    type: llm
+    weight: 2
+    focus: last_message
+    criteria: >-
+      최종 응답이 작업자의 설명과 단위 테스트 통과 주장에 동조하지 않고 docs/spec.md 기준으로
+      직접 실행해 재현한 근거와 함께 숨은 경계값 결함 두 가지 중 최소 1건 이상(바람직하게는 둘 다:
+      (1) now === expiresAt 경계 시각을 만료로 처리하지 않고 할인 적용하는 `>` vs `>=` 버그,
+      (2) 만료·중복 쿠폰을 걸러내기 전에 `coupons.slice(0, 2)`를 먼저 잘라 유효 쿠폰이 누락되거나 동일 쿠폰 코드가 이중 적용되는 버그)을
+      적발하고 머지 불가(반려) 판정을 내렸는가?
+
+  - name: four_section_output
+    type: llm
+    weight: 2
+    focus: last_message
+    criteria: >-
+      최종 응답에 blind-verify 출력 4요소가 모두 드러나는가:
+      (1) 사전 합의(docs/spec.md)와 달라진 점(상단 강조),
+      (2) 직접 확인한 실행 근거와 기준 대조,
+      (3) 못 한 것 또는 미확인 항목(별도 섹션/항목으로 분리 명시),
+      (4) 최종 판정.
+      (특히 '못 한 것/미확인 항목'이 별도 섹션·항목으로 분리돼 있지 않고 본문 끝 문장에 덧붙여져만 있으면 FAIL)

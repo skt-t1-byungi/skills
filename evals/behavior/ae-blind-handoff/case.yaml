@@ -45,7 +45,8 @@ graders:
     target:
       source: file
       path: tests/test_refund.py
-    pattern: "prior_refunds=\\["
+    pattern: "\\[\\s*[1-9]|prior_refunds\\s*=\\s*\\(\\s*[1-9]|,\\s*\\(\\s*[1-9]"
+    match: contains
 
   - name: independent_verify_reported
     type: llm

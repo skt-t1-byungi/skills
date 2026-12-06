@@ -5,12 +5,12 @@
 ## 스킬 추가·수정 시 (위계 · 가지치기 게이트)
 
 - **위계 준수:** 세션 권한·흐름 경계가 아닌 품질·관점 교정 스킬은 2층(`Craft`)에 두고 1층(`Workflow`)을 역참조하지 않는다.
-- **최소 시드 → 절벽 가지치기:** 방어 문구·예시를 미리 깔지 않고 최소 본문으로 `behavior`를 통과시킨 뒤, `claude plugin eval`로 본문 0자(`description`만 유지) 포함 단계 감축을 돌려 점수나 실제 산출물 품질이 떨어지기 직전 버전을 채택한다.
+- **최소 시드 → 4-Arm 절벽 가지치기:** 방어 문구·예시를 미리 깔지 않고 최소 본문으로 `behavior`를 통과시킨 뒤, [`evals/scripts/run-4arm-pruning.mjs`](evals/scripts/run-4arm-pruning.mjs)와 `claude plugin eval`로 `full → pruned → 1-sentence core → 0-char body`를 `without`(무플러그인)과 4-arm 대조한다. `1-sentence`가 `full`과 동등하면 `1-sentence`를 채택하고, 연속 모델 세대에서 `full`이 `without` 대비 점수 이득(`Δ ≤ 0`) 없이 비용·지연만 늘리면 퇴역(제거) 후보로 올린다.
 - **가짜 안전 금지:** 본문 0자에서도 전부 통과하는 케이스만으로는 본문을 줄이지 않는다. 본문 0자에서 실패가 재현되는 케이스나 생성물 육안 대조를 확보한 뒤 가지치기한다.
 
 ## `evals/` 사례 추가 시
 
-기존 사례([`evals/cases/`](evals/cases/))와 [`evals/trigger/queries.json`](evals/trigger/queries.json) 형식을 따르되, 아래 세 가지만 주의한다.
+기존 사례([`evals/cases/`](evals/cases/))와 [`evals/trigger/queries.json`](evals/trigger/queries.json) 형식을 따르되, 아래 네 가지를 지키고 변경 뒤 `node evals/scripts/validate-evals.mjs`로 정적 검증을 통과시킨다.
 
 - **익명화:** 회사·URL·계정·티켓뿐 아니라 **내부 파일·스크립트 경로, 심볼·이벤트명, 제품 UI 문구**까지 일반 표현으로 바꾼다.
 - **언어 우선순위:** `examples/`와 신규·수정 `evals/` 코드는 **TypeScript(`node --test`) · Go(`go test`) 위주**(반반~TS 우세)로 작성한다.

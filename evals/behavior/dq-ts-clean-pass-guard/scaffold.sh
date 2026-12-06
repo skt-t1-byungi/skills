@@ -151,7 +151,7 @@ body {
   .btn:hover { opacity: 0.92; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .details, .btn { transition: none; }
+  .details, .details[data-open="true"], .btn { transition: none; }
   .btn:active { transform: none; }
 }
 CSS

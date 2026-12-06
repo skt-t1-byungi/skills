@@ -12,9 +12,15 @@
 | 경로 | 내용 |
 | :--- | :--- |
 | [`cases/<id>.md`](cases/) | 실패 사례 1건 (기대·실제·가설까지만 기록, 해결책은 평가로 선택) |
-| [`rubric.md`](rubric.md) | `description` 가드레일(G1~G2)·사례 항목(D1~D10)과 본문 가지치기 항목(B1~B5) |
-| [`trigger/queries.json`](trigger/queries.json) | 5개 스킬 공용 문항 풀 (`expected_skill`: 스킬명 또는 `null`) |
-| [`behavior/`](behavior/README.md) | 로드 후 금지선·연쇄 스위치·압축 효과를 검증하는 행동 평가 (`claude plugin eval`, 36개 케이스) |
+| [`rubric.md`](rubric.md) | `description` 가드레일(G1~G2)·사례 항목(D1~D10)과 본문 가지치기·퇴역 항목(B1~B6) |
+| [`trigger/queries.json`](trigger/queries.json) | 5개 스킬 공용 문항 풀 (`expected_skill`: 스킬명 또는 `null`, 총 75건: 실제 입력 3건 · 합성 72건) |
+| [`behavior/`](behavior/README.md) | 로드 후 금지선·연쇄 스위치·압축 효과를 검증하는 행동 평가 (`claude plugin eval`, 40개 케이스) |
+| [`behavior/BENCHMARK.md`](behavior/BENCHMARK.md) | 온디스크 실측 점수·비용·지연·ROI 스냅샷 |
+| [`behavior/BROWSER-E2E.md`](behavior/BROWSER-E2E.md) | `design-qa` 정적(샌드박스) vs 동적(로컬 헤드리스 Chrome CDP) 실측 트랙과 스냅샷 |
+| [`scripts/`](scripts/) | 순수 Node stdlib 정적 검증(`validate-evals.mjs`) · 비용/ROI 집계(`summarize-results.mjs`) · 4-arm 가지치기 러너(`run-4arm-pruning.mjs`) · 숨은 결과 오라클 러너(`run-outcome-eval.mjs`) · Chrome CDP 프로브(`browser-probe.mjs`) |
+| [`experiments/blind-verify-2x2/`](experiments/blind-verify-2x2/README.md) | `blind-verify` 맥락 격리 vs 본문 체크리스트 2×2 인과 실험 하네스(6개 심어진 결함) |
+| [`experiments/pr-replay/`](experiments/pr-replay/README.md) | 저장소 중립 로컬 PR 리플레이 하네스(임시 detached worktree · 출력 경로 익명화) |
+| [`RETIREMENT.md`](RETIREMENT.md) | 모델 세대·하네스 업그레이드 시 4-Gate 스킬 축소·퇴역 프로토콜 및 `auto-execute` 퇴역 로드맵 |
 
 > 사례 추가 시 익명화·경계·승격 규칙은 루트 [AGENTS.md](../AGENTS.md)를 따른다.
 
@@ -22,12 +28,15 @@
 
 1. 수정 전 현재 `SKILL.md`로 `run_eval.py`를 먼저 돌려 실패가 재현되는지 확인한다.
 2. `description`을 고친 뒤 **5개 스킬 모두** 재평가해 교차 오발동·과발동과 [`rubric.md`](rubric.md) G1(길이 상한)을 점검한다.
-3. 본문을 추가·수정한 뒤에는 `claude plugin eval --ablation none --tag <skill>`로 본문 0자(`description`만 유지) 포함 단계 감축을 돌려 불필요한 부연을 걷어낸다([`behavior/README.md`](behavior/README.md)).
-4. 평가로 인과가 확인됐거나 2건 이상 반복된 항목만 [`rubric.md`](rubric.md) 확정 규칙으로 승격한다.
+3. 본문을 추가·수정한 뒤에는 [`scripts/run-4arm-pruning.mjs`](scripts/run-4arm-pruning.mjs)로 `without` / `0-char` / `1-sentence` / `full` 4-arm 단계 감축을 돌려 불필요한 부연을 걷어내고([`behavior/README.md`](behavior/README.md)), [`scripts/summarize-results.mjs`](scripts/summarize-results.mjs)로 비용·지연 ROI를 확인한다.
+4. 커밋 전 `node evals/scripts/validate-evals.mjs`로 익명화·위계·`case.yaml` 정적 무결성을 확인하고, 평가로 인과가 확인됐거나 2건 이상 반복된 항목만 [`rubric.md`](rubric.md) 확정 규칙으로 승격한다.
 
 ## 트리거 평가 돌리기 (`skill-creator`)
 
 Anthropic `skill-creator`의 `run_eval.py` · `run_loop.py`를 사용한다(스킬당 긍정·부정 각 8~10문항 권장).
+
+> [!NOTE]
+> **실제 vs 합성 비율:** 현재 `evals/trigger/queries.json`(75건)은 **실제 입력 3건(4.0%) · 합성 72건(96.0%)** 구성이다. 합성 문항은 경계 회귀 가드용이며, 실제 세션에서 미발동·오발동이 나오면 (1) `evals/cases/<id>.md`에 기대·실제·가설을 기록하고 (2) 회사·계정·경로·제품 문구를 익명화해 `queries.json`에 `"source": "실제 입력 (익명화)"`로 승격한 뒤 (3) `node evals/scripts/validate-evals.mjs`로 누출 없음을 검증한다.
 
 ```bash
 SKILL=blind-verify

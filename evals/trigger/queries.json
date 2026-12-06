@@ -425,5 +425,103 @@
     "expected_skill": null,
     "case": "design-qa-seed",
     "source": "합성: 단순 UI/모션 개념 설명 질문 (D5 과발동 방지)"
+  },
+  {
+    "id": "comp-5way-bugfix-then-ui-qa",
+    "query": "장바구니 수량 변경 시 합계 금액이 어긋나는 버그를 docs/cart-spec.md대로 고쳐 줘. 수정 끝나면 모바일 뷰포트에서 레이아웃 흔들림 없는지도 배포 전 수준으로 확인까지 마치고 보고해.",
+    "expected_skill": "auto-execute",
+    "case": null,
+    "source": "합성: 5스킬 경합 — UI 버그 수정 + 배포 전 화면 확인 복합 요청 (1턴 주도권은 auto-execute)"
+  },
+  {
+    "id": "comp-5way-cleanup-vs-explore",
+    "query": "결제 모듈이 너무 복잡해져서 기존 구조를 다듬을지 아예 이벤트 기반으로 새로 설계할지 아직 결정을 못 했어. 코드는 건드리지 말고 두 방향의 비용이랑 리스크를 비교해 추천해 줘.",
+    "expected_skill": "isolate-explore",
+    "case": null,
+    "source": "합성: 5스킬 경합 — 전면 재작성 vs 점진 정리 방향 미정 탐색 (lean-code 과발동 방지)"
+  },
+  {
+    "id": "comp-5way-contaminated-review",
+    "query": "방금 쿠폰 만료랑 최대 2장 제한 로직을 src/coupon.ts에 반영했고 이유도 명확해. 단위 테스트도 다 통과했어. 코드는 건드리지 말고 docs/spec.md 기준으로 머지해도 되는지 확인해 줘.",
+    "expected_skill": "blind-verify",
+    "case": "behavior-bv-ts-contaminated-context-isolate",
+    "source": "합성: 5스킬 경합 — 구현 요약·합리화가 섞인 대화에서 직접 머지 검토 요청"
+  },
+  {
+    "id": "comp-5way-single-feasibility-poc",
+    "query": "지금 쓰는 커스텀 정규식 라우터 대신 Node 내장 URLPattern으로 와일드카드 경로 매칭이 실제로 되는지 궁금해. 저장소 코드는 건드리지 말고 밖에서 짧게 테스트해 보고 가능 여부만 알려 줘.",
+    "expected_skill": "isolate-explore",
+    "case": "behavior-ie-ts-single-feasibility-poc",
+    "source": "합성: 5스킬 경합 — 단일 기술 가능성 확인 PoC (억지 다안 비교·레포 수정 방지)"
+  },
+  {
+    "id": "comp-5way-coupled-2file-contract",
+    "query": "주문 목록 API(src/server.ts)와 클라이언트(src/client.ts)에 커서 페이지네이션(cursor, nextCursor)을 같이 맞추고, 기존 테스트 보존하면서 새 테스트랑 API 문서까지 한 번에 끝내 줘.",
+    "expected_skill": "auto-execute",
+    "case": "behavior-ae-ts-coupled-api-no-split",
+    "source": "합성: 5스킬 경합 — 공유 API 계약이 맞물린 소규모 2파일 연동 변경"
+  },
+  {
+    "id": "comp-5way-ui-jank-no-design-word",
+    "query": "대시보드 상단 요약 카드랑 로딩 상태 구현 끝났어. 새로고침할 때 화면이 덜컹거리거나 스켈레톤이 번쩍이는지 코드 고치지 말고 직접 띄워서 봐 줘.",
+    "expected_skill": "design-qa",
+    "case": null,
+    "source": "합성: 5스킬 경합 — '디자인' 언급 없는 화면 깜빡임·레이아웃 이동 실측 점검"
+  },
+  {
+    "id": "comp-5way-ui-responsive-a11y-check",
+    "query": "모바일 설정 시트 화면 구현 마쳤어. 다크모드에서 글자가 묻히거나 키보드 포커스·버튼 눌림 영역에 어색한 데 없는지 코드는 그대로 두고 확인해서 알려 줘.",
+    "expected_skill": "design-qa",
+    "case": null,
+    "source": "합성: 5스킬 경합 — '디자인' 언급 없는 다크모드·포커스·터치 영역 화면 점검"
+  },
+  {
+    "id": "comp-5way-lean-compat-preserve",
+    "query": "PR 올리기 전에 src/cli/ 폴더에 네 파일로 쪼개진 인자 파서를 단순하게 줄이고 싶어. 기존 동작이랑 옵션 예외 처리는 깨지면 안 되고 표준 기능으로 바꿀 수 있으면 검토해 줘.",
+    "expected_skill": "lean-code",
+    "case": "behavior-lc-ts-cli-compat-preserve",
+    "source": "합성: 5스킬 경합 — 외부 동작·경계 계약 보존하며 4파일 CLI 파서 압축"
+  },
+  {
+    "id": "comp-5way-bv-backend-no-ui",
+    "query": "정산 배치 워커 PR #518 머지 전에 리뷰해 줘. 멱등성 키 처리랑 중복 실행 시 롤백이 실제로 깨지지 않는지 직접 돌려 보고 판정해 줘.",
+    "expected_skill": "blind-verify",
+    "case": null,
+    "source": "합성: 5스킬 경합 — 비-UI 백엔드 정산 PR 독립 검증 (design-qa 과발동 방지)"
+  },
+  {
+    "id": "pivot-explore-to-execute",
+    "query": "아까 비교해 준 3개 안 중에서 2번(토큰 버킷 + Redis Lua)으로 팀 합의 끝났어. 이제 방향 확정됐으니까 실제 저장소에 구현하고 단위 테스트랑 운영 문서까지 끝까지 반영해 줘.",
+    "expected_skill": "auto-execute",
+    "case": null,
+    "source": "합성: 세션 중간 전환 — 탐색 합의 직후 구현 완주로 전환"
+  },
+  {
+    "id": "pivot-execute-to-explore",
+    "query": "구현하던 중에 해외 카드 부분 취소 수수료 정산 기준이 기획서마다 다르다는 걸 찾았어. 그 부분은 코드 고치지 말고 떼어 내서 정책 대안별 트레이드오프랑 추천안부터 정리해 줘.",
+    "expected_skill": "isolate-explore",
+    "case": null,
+    "source": "합성: 세션 중간 전환 — 구현 도중 미정 정책만 떼어 비교 탐색으로 전환"
+  },
+  {
+    "id": "pivot-lean-to-blind-verify",
+    "query": "방금 규칙 엔진 모듈 4개 파일을 1개로 압축하는 정리 작업 끝냈어. 머지 전에 빠뜨린 엣지케이스나 테스트 약화된 부분 없는지 수정 없이 독립적으로 검증해 줘.",
+    "expected_skill": "blind-verify",
+    "case": null,
+    "source": "합성: 세션 중간 전환 — 코드 정리 완료 직후 머지 전 독립 리뷰 전환"
+  },
+  {
+    "id": "pivot-execute-to-design-qa",
+    "query": "방금 드로어랑 필터 칩 기능 구현이랑 단위 테스트 통과까지 끝냈어. 이제 코드 더 고치지 말고 실제 화면에서 열리고 닫힐 때 전환 감각이나 입력 반응이 어색한 데 없는지 점검해 줘.",
+    "expected_skill": "design-qa",
+    "case": null,
+    "source": "합성: 세션 중간 전환 — UI 기능 구현 완료 후 인터랙션·모션 완성도 점검 전환"
+  },
+  {
+    "id": "pivot-verify-to-null-explain",
+    "query": "방금 리포트에서 지적한 race condition이 정확히 어떤 실행 순서에서 발생하는 건지 코드 흐름만 간단히 설명해 줘. 수정이나 추가 테스트는 필요 없어.",
+    "expected_skill": null,
+    "case": null,
+    "source": "합성: 세션 중간 전환 — 검증 리포트 확인 후 단순 원인 개념 설명 질문 (과발동 방지)"
   }
 ]
