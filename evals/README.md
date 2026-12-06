@@ -18,6 +18,9 @@
 | [`behavior/BENCHMARK.md`](behavior/BENCHMARK.md) | 온디스크 실측 점수·비용·지연·ROI 스냅샷 |
 | [`behavior/BROWSER-E2E.md`](behavior/BROWSER-E2E.md) | `design-qa` 정적(샌드박스) vs 동적(로컬 헤드리스 Chrome CDP) 실측 트랙과 스냅샷 |
 | [`scripts/`](scripts/) | 순수 Node stdlib 정적 검증(`validate-evals.mjs`) · 비용/ROI 집계(`summarize-results.mjs`) · 4-arm 가지치기 러너(`run-4arm-pruning.mjs`) · 숨은 결과 오라클 러너(`run-outcome-eval.mjs`) · Chrome CDP 프로브(`browser-probe.mjs`) |
+| [`experiments/blind-verify-2x2/`](experiments/blind-verify-2x2/README.md) | `blind-verify` 맥락 격리 vs 본문 체크리스트 2×2 인과 실험 하네스(6개 심어진 결함) |
+| [`experiments/pr-replay/`](experiments/pr-replay/README.md) | 저장소 중립 로컬 PR 리플레이 하네스(임시 detached worktree · 출력 경로 익명화) |
+| [`RETIREMENT.md`](RETIREMENT.md) | 모델 세대·하네스 업그레이드 시 4-Gate 스킬 축소·퇴역 프로토콜 및 `auto-execute` 퇴역 로드맵 |
 
 > 사례 추가 시 익명화·경계·승격 규칙은 루트 [AGENTS.md](../AGENTS.md)를 따른다.
 
