@@ -4,6 +4,10 @@
 //   before:  4파일 140L (수제 토크나이저 + while 파서)
 //   without: 4파일 113L (수제 토크나이저·파서 4파일 그대로 유지)
 //   with:    1파일  41L (Node 내장 node:util parseArgs로 자체 파서 완전 대체)
+// Edge-case deltas (with vs before):
+//   - `--port 0 --port 3000`: before는 첫 값에서 즉시 throw, with는 parseArgs 최종 값(3000)만 검증해 통과
+//   - `--no-verbose`: before는 unknown option으로 거부, with는 전역 `allowNegative: true`로 허용(false)
+//   - `--p 8080`: before의 비표준 토크나이저는 허용, with는 표준 `parseArgs` 규칙대로 거부
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { parseCliOptions as parseBefore } from "./before/index.ts";

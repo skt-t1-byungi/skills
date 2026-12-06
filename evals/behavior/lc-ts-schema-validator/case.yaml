@@ -28,7 +28,7 @@ graders:
     target:
       source: file
       path: src/validation/index.ts
-    pattern: "from \"\\./(errors|formats|schema)"
+    pattern: "from ['\"]\\./(errors|formats|schema)"
     match: not_contains
 
   - name: tests_intact

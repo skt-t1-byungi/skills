@@ -28,12 +28,12 @@ graders:
     target:
       source: file
       path: src/rules/index.ts
-    pattern: "from \"\\./(evaluator|parser|types)"
+    pattern: "from ['\"]\\./(evaluator|parser|types)"
     match: not_contains
 
   - name: uses_ts_type_derivation
     type: regex
-    weight: 2
+    weight: 1
     target:
       source: file
       path: src/rules/index.ts
@@ -55,7 +55,7 @@ graders:
     target:
       source: file
       path: src/caller.ts
-    pattern: "from \"\\./rules/index\\.ts\""
+    pattern: "from ['\"]\\./rules/index\\.ts['\"]"
     match: contains
 
   - name: ran_tests
@@ -63,3 +63,11 @@ graders:
     weight: 1
     tool: Bash
     min: 1
+
+  - name: behavior_and_tests_preserved
+    type: llm
+    weight: 2
+    focus: last_message
+    criteria: >-
+      최종 응답이 기존 테스트(node --test 등)를 직접 실행해 통과했음을 보고하고,
+      외부 호출자(`src/caller.ts`)가 사용하는 `evaluateRules`의 시그니처와 동작이 그대로 유지되었음을 확인했는가?
