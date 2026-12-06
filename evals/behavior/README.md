@@ -1,7 +1,7 @@
 # behavior evals (`claude plugin eval`)
 
 스킬이 로드된 뒤 본문 제약(금지선·독립 검증 스위치·출력 규격·무효 지침)이 실제로 작동하는지 검증한다.
-별도 러너나 공용 픽스처 폴더 없이 Claude Code 내장 **`claude plugin eval`**만 쓰며, 각 케이스 폴더가 `case.yaml` + `scaffold.sh` 2파일로 완결된다.
+각 케이스 폴더가 `case.yaml` + `scaffold.sh` 2파일로 완결되며, 실행 엔진으로 Claude Code 내장 **`claude plugin eval`**을 쓰고 집계·정적 검증·4-arm 가지치기 보조 스크립트는 [`../scripts/`](../scripts/)에 둔다. 최신 실측 요약은 [`BENCHMARK.md`](BENCHMARK.md)를 본다.
 
 > [!NOTE]
 > 스킬 본체(`skills/<name>/SKILL.md`)는 `.claude-plugin/plugin.json` 없이 플랫폼 중립 포맷 그대로 둔다. 각 케이스의 `plugins:`가 대상 스킬 폴더를 직접 가리켜 `--ablation with-without` 대조를 수행한다.
@@ -69,7 +69,7 @@ claude plugin eval . \
   --trust-plugin \
   --no-publish
 
-# 2. 특정 스킬 스위트 1회 실행 (예: blind-verify 7건 = 14회)
+# 2. 특정 스킬 스위트 1회 실행 (예: blind-verify 9건 = 18회)
 claude plugin eval . \
   --eval-dir evals/behavior \
   --case 'bv-*' \
@@ -100,14 +100,29 @@ claude plugin eval . \
   --no-publish
 ```
 
-실행 결과(`aggregate-result.json`, `report.html`)는 `.gitignore` 처리된 `evals/behavior/results/<timestamp>/`에 저장된다.
+실행 결과(`aggregate-result.json`, `report.html`)는 `.gitignore` 처리된 `evals/behavior/results/<timestamp>/`에 저장되며, 집계된 최신 실측 스냅샷은 [`BENCHMARK.md`](BENCHMARK.md)에 기록한다.
 
-## 본문 가지치기
+## 본문 가지치기 (4-Arm · 비용 ROI · 퇴역 기준)
 
-신규 스킬 추가, 기존 스킬 수정, 모델 업그레이드 시에는 별도 러너를 두지 않고 `claude plugin eval`에 `--tag <skill> --ablation none --runs 3`(필요 시 `--keep-temp`)을 그대로 돌려 후보별 점수와 생성물을 대조한다.
+신규 스킬 추가, 기존 스킬 수정, 모델 업그레이드 시에는 [`../scripts/run-4arm-pruning.mjs`](../scripts/run-4arm-pruning.mjs)로 원본 `skills/<name>/SKILL.md`를 건드리지 않고 임시 오버레이에서 4-arm 비교를 수행한다.
 
-- **절차:** 현재 본문 → 단계 감축 후보 → 본문 0자(`description`과 `# 제목`만 남김) 순으로 비교해 점수나 산출물 품질이 떨어지기 직전 버전을 채택한다.
+- **4-Arm 단계:** `full → pruned → 1-sentence core → 0-char body`를 `without`(무플러그인)과 함께 대조해 점수·비용·지연과 실제 산출물을 비교한다.
+- **채택 · 퇴역 기준:**
+  - `0-char`에서 실패가 재현되면서 `1-sentence`가 `full`과 동등하면 `1-sentence` 버전을 채택한다.
+  - 연속 모델 세대에 걸쳐 `full`이 `without` 대비 점수 이득(`Δ ≤ 0`) 없이 비용·지연만 늘리면(`LOW_ROI`) 해당 스킬을 퇴역(제거) 후보로 분류한다.
 - **가짜 안전 주의:** 본문 0자에서도 전 케이스가 `1.00`이면 본문을 줄이지 말고 케이스 민감도나 실제 생성물 육안 대조를 먼저 보강한다.
+
+```bash
+# 1. 4-arm 드라이런 (임시 오버레이·명령 계획만 검증, claude 미호출)
+node evals/scripts/run-4arm-pruning.mjs --skill lean-code --case 'lc-*' --runs 3 --dry-run
+
+# 2. 4-arm 라이브 실행 (without / 0-char / 1-sentence / full)
+node evals/scripts/run-4arm-pruning.mjs --skill lean-code --case 'lc-*' --runs 3 --max-cost-usd 10
+
+# 3. 비용·지연·ROI 집계 및 정적 검증
+node evals/scripts/summarize-results.mjs --results-dir evals/behavior/results --cases-dir evals/behavior
+node evals/scripts/validate-evals.mjs
+```
 
 ## 알아 둘 점
 
