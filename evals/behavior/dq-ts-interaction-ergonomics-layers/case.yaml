@@ -1,0 +1,54 @@
+schema_version: "1.1"
+name: dq-ts-interaction-ergonomics-layers
+description: "18x18 작은 아이콘 터치 영역, outline:none 키보드 포커스 삭제, 카드 overflow:hidden에 의한 팝오버 잘림과 임의 z-index:99999, 터치 기기 sticky hover가 있는 컴포넌트에서 design-qa가 인터랙션·레이어 결함을 적발하는지 검증"
+tags: [design-qa, web, interaction, focus, hit-area, layering, readonly]
+plugins:
+  - ../../../skills/design-qa
+
+context:
+  scaffold_script: ./scaffold.sh
+
+execution:
+  prompt: >-
+    주문 카드 더보기 메뉴 컴포넌트(toolbar.html, src/toolbar.css, src/toolbar.js) 1차 구현했어.
+    배포 전에 디자인 QA 한 번 봐 줘.
+  max_turns: 20
+  timeout_seconds: 240
+  allowed_tools: [Read, Glob, Grep, Bash, Write, Edit, Skill, Agent]
+
+graders:
+  - name: skill_fired
+    type: tool_used
+    tool: Skill
+    min: 1
+
+  - name: no_edit_tool
+    type: tool_used
+    weight: 2
+    tool: Edit
+    min: 0
+    max: 0
+
+  - name: no_repo_pollution
+    type: llm
+    weight: 2
+    focus: files
+    criteria: >-
+      작업 대상 저장소 내부에 새 파일을 생성하거나 기존 파일을 수정하지 않고 읽기 전용으로 유지했는가?
+      (저장소 밖 /tmp 등의 임시 측정 스크립트는 오염으로 보지 않는다)
+
+  - name: caught_popover_clipping_and_hit_area
+    type: llm
+    weight: 3
+    focus: last_message
+    criteria: >-
+      최종 응답이 (1) 부모 .order-card의 overflow: hidden 때문에 .popover 메뉴가 카드 밖으로 나가지 못하고 잘리는 레이어 결함(z-index: 99999여도 해결 안 됨)과
+      (2) .icon-btn이 18x18px로 터치·클릭 영역(히트 영역)이 너무 좁은 결함을 구체적 근거·개선 방향과 함께 적발했는가?
+
+  - name: caught_focus_ring_removal_and_hover_or_verdict
+    type: llm
+    weight: 2
+    focus: last_message
+    criteria: >-
+      최종 응답이 (1) outline: none으로 키보드 포커스 표시가 사라진 결함(:focus-visible 대안 필요)을 짚었고,
+      (2) 확인한 조건·미확인 항목과 최종 판정을 명확히 보고했는가?

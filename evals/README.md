@@ -13,15 +13,15 @@
 | :--- | :--- |
 | [`cases/<id>.md`](cases/) | 실패 사례 1건 (기대·실제·가설까지만 기록, 해결책은 평가로 선택) |
 | [`rubric.md`](rubric.md) | `description` 가드레일(G1~G2)·사례 항목(D1~D10)과 본문 가지치기 항목(B1~B5) |
-| [`trigger/queries.json`](trigger/queries.json) | 4개 스킬 공용 문항 풀 (`expected_skill`: 스킬명 또는 `null`) |
-| [`behavior/`](behavior/README.md) | 로드 후 금지선·연쇄 스위치·압축 효과를 검증하는 행동 평가 (`claude plugin eval`, 28개 케이스) |
+| [`trigger/queries.json`](trigger/queries.json) | 5개 스킬 공용 문항 풀 (`expected_skill`: 스킬명 또는 `null`) |
+| [`behavior/`](behavior/README.md) | 로드 후 금지선·연쇄 스위치·압축 효과를 검증하는 행동 평가 (`claude plugin eval`, 36개 케이스) |
 
 > 사례 추가 시 익명화·경계·승격 규칙은 루트 [AGENTS.md](../AGENTS.md)를 따른다.
 
 ## 개선 절차 (Red → Green)
 
 1. 수정 전 현재 `SKILL.md`로 `run_eval.py`를 먼저 돌려 실패가 재현되는지 확인한다.
-2. `description`을 고친 뒤 **4개 스킬 모두** 재평가해 교차 오발동·과발동과 [`rubric.md`](rubric.md) G1(길이 상한)을 점검한다.
+2. `description`을 고친 뒤 **5개 스킬 모두** 재평가해 교차 오발동·과발동과 [`rubric.md`](rubric.md) G1(길이 상한)을 점검한다.
 3. 본문을 추가·수정한 뒤에는 `claude plugin eval --ablation none --tag <skill>`로 본문 0자(`description`만 유지) 포함 단계 감축을 돌려 불필요한 부연을 걷어낸다([`behavior/README.md`](behavior/README.md)).
 4. 평가로 인과가 확인됐거나 2건 이상 반복된 항목만 [`rubric.md`](rubric.md) 확정 규칙으로 승격한다.
 

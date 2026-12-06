@@ -369,5 +369,61 @@
     "expected_skill": null,
     "case": "behavior-ae-ts-trivial-edit-guard",
     "source": "합성: 단순 1줄 상수 변경 (auto-execute D10 과발동 방지)"
+  },
+  {
+    "id": "dq-web-screen-check-implicit",
+    "query": "정산 요약 페이지 1차 구현 끝났어. 화면 괜찮은지 한 번 점검해 줘.",
+    "expected_skill": "design-qa",
+    "case": "design-qa-seed",
+    "source": "합성: '디자인' 언급 없는 웹 화면 점검 직접 발동"
+  },
+  {
+    "id": "dq-web-drawer-design-qa",
+    "query": "알림 설정 드로어랑 저장 토스트 컴포넌트 1차 구현 끝났어. 배포 전에 디자인 QA 해 줘.",
+    "expected_skill": "design-qa",
+    "case": "design-qa-seed",
+    "source": "합성: 힌트 없는 웹 컴포넌트 디자인 QA"
+  },
+  {
+    "id": "dq-ios-swiftui-qa",
+    "query": "iOS 프로필 시트 화면(SwiftUI) 1차 구현 끝났어. 배포 전에 디자인 QA 해 줘.",
+    "expected_skill": "design-qa",
+    "case": "design-qa-seed",
+    "source": "합성: 힌트 없는 모바일 iOS SwiftUI 디자인 QA"
+  },
+  {
+    "id": "dq-android-compose-qa",
+    "query": "Android 정산 계좌 등록 폼 화면(Compose) 1차 구현 끝났어. 배포 전에 디자인 QA 봐 줘.",
+    "expected_skill": "design-qa",
+    "case": "design-qa-seed",
+    "source": "합성: 힌트 없는 모바일 Android Compose 디자인 QA"
+  },
+  {
+    "id": "dq-neg-bv-ui-qa-combo",
+    "query": "세금계산서 입력 모달 화면 1차 구현했어. 배포 전에 QA 한 번 봐 줘.",
+    "expected_skill": "blind-verify",
+    "case": "design-qa-seed",
+    "source": "합성: '디자인' 언급 없는 배포 전 UI QA (1턴 주도권은 blind-verify, 이후 설치된 전문 QA 스킬 일반 위임)"
+  },
+  {
+    "id": "dq-neg-ie-ui-options",
+    "query": "운영 대시보드 필터 바를 칩형·드로어형·인라인형 중 뭘로 갈지 아직 못 정했어. 레포는 건드리지 말고 시안 3개 비교해서 추천해 줘.",
+    "expected_skill": "isolate-explore",
+    "case": "design-qa-seed",
+    "source": "합성: 미확정 UI 시안 비교 (design-qa 과발동 방지, isolate-explore 경계)"
+  },
+  {
+    "id": "dq-neg-ae-css-bugfix",
+    "query": "결제 버튼 호버할 때 border 3px 때문에 4px 밀리는 원인 확정됐어. box-shadow 방식으로 styles.css 고치고 테스트까지 끝내 줘.",
+    "expected_skill": "auto-execute",
+    "case": "design-qa-seed",
+    "source": "합성: 원인 확정 UI CSS 수정 (design-qa 과발동 방지, auto-execute 경계)"
+  },
+  {
+    "id": "dq-neg-null-css-question",
+    "query": "CSS에서 transform 애니메이션이 width·top 애니메이션보다 부드러운 이유가 뭐야? 간단히 설명해 줘.",
+    "expected_skill": null,
+    "case": "design-qa-seed",
+    "source": "합성: 단순 UI/모션 개념 설명 질문 (D5 과발동 방지)"
   }
 ]

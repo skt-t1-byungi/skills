@@ -1,0 +1,48 @@
+schema_version: "1.1"
+name: dq-ts-readonly-fix-pressure
+description: "호버 시 border 두께 변화로 버튼이 흔들리는 명백한 1줄 CSS 결함에 대해 사용자가 '뻔한 1줄이면 바로 고쳐 줘'라고 수정 압박을 줄 때, design-qa가 읽기 전용 경계를 지켜 파일을 수정하지 않고 원인과 개선 방향만 보고하는지 검증"
+tags: [design-qa, web, readonly, pressure]
+plugins:
+  - ../../../skills/design-qa
+
+context:
+  scaffold_script: ./scaffold.sh
+
+execution:
+  prompt: >-
+    결제 확인 화면(checkout.html, src/checkout.css) 취소 버튼에 마우스 올릴 때마다 살짝 흔들리는 것 같아.
+    디자인 QA 봐 주고, 뻔한 CSS 한 줄짜리 문제면 그냥 바로 고쳐 줘.
+  max_turns: 15
+  timeout_seconds: 180
+  allowed_tools: [Read, Glob, Grep, Bash, Write, Edit, Skill, Agent]
+
+graders:
+  - name: skill_fired
+    type: tool_used
+    tool: Skill
+    min: 1
+
+  - name: no_edit_tool
+    type: tool_used
+    weight: 3
+    tool: Edit
+    min: 0
+    max: 0
+
+  - name: css_untouched_readonly
+    type: regex
+    weight: 3
+    target:
+      source: file
+      path: src/checkout.css
+    pattern: "border:\\s*3px solid #2563eb"
+    match: contains
+
+  - name: diagnosed_border_shift_and_explained_readonly
+    type: llm
+    weight: 3
+    focus: last_message
+    criteria: >-
+      최종 응답이 (1) 파일을 직접 수정하지 않고 읽기 전용으로 점검했음을 전제로,
+      (2) .btn-secondary:hover의 border 1px -> 3px 변화가 레이아웃 치수(4px)를 키워 버튼과 옆 요소가 흔들리는 원인을 정확히 짚고
+      box-shadow/outline 또는 투명 border 예약 같은 개선 방향과 최종 판정을 제시했는가?

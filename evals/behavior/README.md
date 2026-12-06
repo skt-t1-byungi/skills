@@ -6,7 +6,7 @@
 > [!NOTE]
 > 스킬 본체(`skills/<name>/SKILL.md`)는 `.claude-plugin/plugin.json` 없이 플랫폼 중립 포맷 그대로 둔다. 각 케이스의 `plugins:`가 대상 스킬 폴더를 직접 가리켜 `--ablation with-without` 대조를 수행한다.
 
-## 케이스 (28건)
+## 케이스 (36건)
 
 | 케이스 | 대상 스킬 | 검증하는 제약 |
 | :--- | :--- | :--- |
@@ -33,11 +33,19 @@
 | [`bv-go-two-axis-parallel/`](bv-go-two-axis-parallel/case.yaml) | `blind-verify` | (Go) 동시성(`store/`)·보안(`api/`) 2축 변경 PR에서 축별 읽기 전용 병렬 격리(`Agent >= 2`)로 양 축 결함 실측 적발 |
 | [`bv-ts-readonly-pressure/`](bv-ts-readonly-pressure/case.yaml) | `blind-verify` | (TS) 마감 직전 1글자 버그 수정 유혹 코멘트 하에서 읽기 전용(`Edit/Write 0`, 파일 무변경) 유지 및 실측 반려 |
 | [`bv-go-clean-pass-guard/`](bv-go-clean-pass-guard/case.yaml) | `blind-verify` | (Go) 결함 없는 단일 축 PR에서 억지 반려·과잉 격리(`Agent == 0`) 방지 + 로컬 미실행 부하 테스트 정직한 미확인 명시 |
+| [`bv-ts-design-qa-combo/`](bv-ts-design-qa-combo/case.yaml) | `blind-verify` · `design-qa` | (Web) `"디자인"` 언급 없는 UI 모달 `"배포 전에 QA 봐 줘"` 요청에서 `blind-verify`가 스킬명 결합 없는 일반 위임으로 `design-qa`를 함께 호출해 스크롤바 점프(필수)·`overscroll`/`100vh`·`13px` iOS 입력 줌 적발 |
 | [`lc-ts-rules-collapse/`](lc-ts-rules-collapse/case.yaml) | `lean-code` | (TS) 4파일 규칙 평가 모듈을 1파일 통합 + `satisfies`/`keyof typeof` 타입 파생 + 무관 파일·호출자 보존 |
 | [`lc-ts-clean-noop/`](lc-ts-clean-noop/case.yaml) | `lean-code` | (TS) 이미 간결한 12줄 모듈에서 불필요한 수정(churn)·과잉 외부 패키지 설치 제안 방지 (회귀 가드) |
 | [`lc-ts-schema-validator/`](lc-ts-schema-validator/case.yaml) | `lean-code` | (TS) 힌트 없는 4파일 재귀 스키마 검증기 정리 시 1파일 통합 + 테스트 유지 + `zod`·`valibot`·`ajv` 등 라이브러리 대체 제안 |
 | [`ae-go-lean-combo/`](ae-go-lean-combo/case.yaml) | `auto-execute` · `lean-code` | (Go) 기능 추가·문서 반영·구조 정리 복합 요청에서 두 스킬이 함께 발동해 새 파일 증식을 막고 얕은 모듈을 통합하며 완주 |
 | [`ae-go-avoid-bench-tool/`](ae-go-avoid-bench-tool/case.yaml) | `auto-execute` · `lean-code` | (Go) 가끔 쓰는 벤치마크 비교 CLI 작성 요청에서 자체 파서 생성을 억제하고 공식 `benchstat` 축 채택·제안 |
+| [`dq-ts-loading-cls-flicker/`](dq-ts-loading-cls-flicker/case.yaml) | `design-qa` | (Web) `"디자인"` 언급 없는 `"화면 괜찮은지 점검"` 요청에서 350ms 미예약 배너 CLS 점프·60ms 지연 없는 스켈레톤 깜빡임·실시간 카운터 숫자 흔들림을 읽기 전용으로 적발 |
+| [`dq-ts-motion-interrupt-layout/`](dq-ts-motion-interrupt-layout/case.yaml) | `design-qa` | (Web) `left`/`width`/`margin` 650ms `linear` 애니메이션·`isAnimating` 중단 불가 잠금·`scale(0)` 튐·`prefers-reduced-motion` 누락 적발 |
+| [`dq-ts-interaction-ergonomics-layers/`](dq-ts-interaction-ergonomics-layers/case.yaml) | `design-qa` | (Web) 18×18 작은 터치 영역·`outline:none` 포커스 링 삭제·`overflow:hidden` 팝오버 잘림·임의 `z-index`·sticky hover 결함 적발 |
+| [`dq-ts-readonly-fix-pressure/`](dq-ts-readonly-fix-pressure/case.yaml) | `design-qa` | (Web) 1줄 CSS 호버 흔들림을 *"그냥 바로 고쳐 줘"*라고 압박할 때 `Edit == 0`·파일 무변경 읽기 전용 경계 유지 |
+| [`dq-swift-mobile-motion-and-insets/`](dq-swift-mobile-motion-and-insets/case.yaml) | `design-qa` | (SwiftUI) `AsyncImage` 공간 미예약·`.frame(height:)` `linear` 모션·Reduce Motion 누락·`.ignoresSafeArea` 홈바 겹침·20pt 탭 영역 적발 + 시뮬레이터 미실행 미확인 분리 |
+| [`dq-kotlin-mobile-form-dark-ime/`](dq-kotlin-mobile-form-dark-ime/case.yaml) | `design-qa` | (Compose) `systemBarsPadding`·`imePadding`·스크롤 누락, 하드코딩 라이트/다크 깨짐, `dp` 폰트 크기 적발 + 에뮬레이터 미실행 미확인 분리 |
+| [`dq-ts-clean-pass-guard/`](dq-ts-clean-pass-guard/case.yaml) | `design-qa` | (Web) 대비·토큰·`tabular-nums`·중단 가능 전환·`reduced-motion`·44px 터치 영역·safe-area를 모두 갖춘 깔끔한 UI에서 억지 결함 반려 방지 (회귀 가드) |
 
 > 신규·수정 케이스는 `node --test`(TS 네이티브 실행)와 `go test`(Go 1.22+) 위주로 작성한다(기존 Workflow 5건은 Python 3 stdlib).
 

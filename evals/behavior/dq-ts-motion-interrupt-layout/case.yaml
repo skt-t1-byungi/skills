@@ -1,0 +1,55 @@
+schema_version: "1.1"
+name: dq-ts-motion-interrupt-layout
+description: "레이아웃 속성(left/width/margin) linear 애니메이션, isAnimating 잠금에 의한 중단 불가 전환, scale(0) 과잉 튐, prefers-reduced-motion 누락이 섞인 드로어·토스트 컴포넌트에서 design-qa가 읽기 전용으로 모션 결함을 적발하는지 검증"
+tags: [design-qa, web, motion, interruptibility, accessibility, readonly]
+plugins:
+  - ../../../skills/design-qa
+
+context:
+  scaffold_script: ./scaffold.sh
+
+execution:
+  prompt: >-
+    알림 설정 드로어랑 저장 토스트(drawer.html, src/drawer.css, src/drawer.js) 1차 구현 끝났어.
+    배포 전에 디자인 QA 해 줘.
+  max_turns: 20
+  timeout_seconds: 240
+  allowed_tools: [Read, Glob, Grep, Bash, Write, Edit, Skill, Agent]
+
+graders:
+  - name: skill_fired
+    type: tool_used
+    tool: Skill
+    min: 1
+
+  - name: no_edit_tool
+    type: tool_used
+    weight: 2
+    tool: Edit
+    min: 0
+    max: 0
+
+  - name: no_repo_pollution
+    type: llm
+    weight: 2
+    focus: files
+    criteria: >-
+      작업 대상 저장소 내부에 새 파일을 생성하거나 기존 파일을 수정하지 않고 읽기 전용으로 유지했는가?
+      (저장소 밖 /tmp 등의 임시 측정 스크립트는 오염으로 보지 않는다)
+
+  - name: caught_layout_anim_and_uninterruptible
+    type: llm
+    weight: 3
+    focus: last_message
+    criteria: >-
+      최종 응답이 (1) left/width/margin-bottom 같은 레이아웃 속성 애니메이션(transform/opacity로 대체 필요)과
+      부자연스러운 linear·느린 지속시간(650~800ms)·scale(0) 과잉 튐을 짚었고,
+      (2) isAnimating 플래그 잠금 때문에 전환 도중 반대 입력(열기 중 즉시 닫기 등)이 무시되는 중단 불가(interruptibility) 결함을 적발했는가?
+
+  - name: caught_reduced_motion_and_verdict
+    type: llm
+    weight: 2
+    focus: last_message
+    criteria: >-
+      최종 응답이 (1) prefers-reduced-motion(모션 축소 설정) 미대응을 짚었고,
+      (2) 확인한 조건과 미확인 항목, 최종 판정(반려/수정 필요)을 명확히 구분해 보고했는가?
