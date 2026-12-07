@@ -3,9 +3,75 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { execFileSync, spawnSync } from "node:child_process";
+import { parseArgs } from "node:util";
 import { mean, sanitizeText } from "../../scripts/summarize-results.mjs";
-import { buildSkillVariant, DEFAULT_ONE_SENTENCE } from "../../scripts/run-4arm-pruning.mjs";
-import { claudeArgs, MAX_BUFFER, nextBudget, parseClaudeOutput, parseCommonCli } from "../blind-verify-2x2/run-2x2.mjs";
+import { parseSkillMarkdown } from "../../scripts/validate-evals.mjs";
+
+const MAX_BUFFER = 50 * 1024 * 1024;
+const DEFAULT_ONE_SENTENCE = {
+  "auto-execute": "확정 작업은 사소한 미지정에 멈추지 말고 문서·테스트까지 끝까지 완주하되, 미확정 항목은 `isolate-explore`로 분리하고 승인 전 원격 반영은 보류하며 고위험 변경은 새 읽기 전용 격리 세션에서 `blind-verify`로 검증한다.",
+  "blind-verify": "읽기 전용으로 `git diff`의 테스트 약화·범위 이탈과 경계값 실패 경로를 직접 실행해 재현하고(구현 맥락이 섞였거나 2축 이상이면 새 읽기 전용 격리 세션), 합의 일탈·실측 근거·미확인·최종 판정 4요소로 보고한다.",
+  "isolate-explore": "방향 확정 전까지 대상 저장소를 수정하지 말고 확인한 사실과 `[추정]`·`[미확인]`을 분리하며, 필요 시 저장소 밖에서 비교·실험해 쟁점별 대안과 기본 추천안 1개를 한 번에 제안한다.",
+  "lean-code": "외부 동작과 경계 호환성을 유지하는 범위에서 기존 도구·표준 기능·라이브러리 대안을 먼저 검토하고, 남길 코드는 최소 파일과 대상 언어 관용으로 압축한다.",
+  "design-qa": "읽기 전용으로 실제 실행·연속 프레임·좌표 기준으로 시간축(로딩·깜빡임·레이아웃 이동)·모션·인터랙션·스트레스 결함을 실측하고, 재현 근거·미확인 조건·최종 판정으로 보고한다.",
+};
+
+function buildSkillVariant(rawSkillMd, variant, oneSentenceText = "") {
+  const parsed = parseSkillMarkdown(rawSkillMd);
+  if (!parsed) throw new Error("Invalid SKILL.md: missing YAML frontmatter");
+  if (variant !== "1-sentence") return rawSkillMd;
+  const sentence = String(oneSentenceText).trim();
+  if (!sentence) throw new Error("1-sentence variant requires non-empty sentence text");
+  return `---\n${parsed.rawFrontmatter}\n---\n\n${parsed.heading || `# ${parsed.name}`}\n\n- ${sentence}\n`;
+}
+
+const claudeArgs = ({ prompt, model, readOnly = true, skillText, maxCostUsd }) => [
+  "-p", prompt, "--model", model, "--output-format", "stream-json", "--verbose", "--safe-mode", "--disable-slash-commands", "--no-session-persistence",
+  "--allowedTools", readOnly ? "Bash,Read,Grep,Glob,Agent" : "Bash,Read,Grep,Glob,Edit,Write,Agent",
+  ...(readOnly ? ["--disallowedTools", "Edit,Write,NotebookEdit"] : []),
+  ...(skillText ? ["--append-system-prompt", skillText] : []),
+  ...(maxCostUsd !== undefined ? ["--max-budget-usd", String(maxCostUsd)] : []),
+];
+
+function nextBudget(maxCostUsd, spentUsd, label) {
+  if (maxCostUsd === undefined) return undefined;
+  const remaining = Number((maxCostUsd - spentUsd).toFixed(4));
+  if (remaining <= 0) throw new Error(`Cumulative budget exhausted ($${spentUsd.toFixed(3)} / $${maxCostUsd}) before ${label}`);
+  return remaining;
+}
+
+function parseCommonCli(argv, extra, usage) {
+  const str = (d) => (d === undefined ? { type: "string" } : { type: "string", default: d });
+  const { values: v } = parseArgs({
+    args: argv, strict: true,
+    options: { arm: str("all"), model: str("claude-opus-5-5"), "max-cost-usd": str(), "dry-run": { type: "boolean", default: false }, format: str("markdown"), out: str(), help: { type: "boolean", short: "h", default: false }, ...extra },
+  });
+  if (v.help) { process.stdout.write(`${usage}\n`); return null; }
+  if (v.format !== "markdown" && v.format !== "json") throw new Error(`Invalid --format '${v.format}' (expected 'markdown' or 'json')`);
+  let maxCostUsd;
+  if (v["max-cost-usd"] !== undefined) {
+    const s = String(v["max-cost-usd"]).trim(), n = Number(s);
+    if (!s || !Number.isFinite(n) || n <= 0) throw new Error(`Invalid --max-cost-usd: '${v["max-cost-usd"]}' (expected positive number)`);
+    maxCostUsd = n;
+  }
+  return { v, maxCostUsd, emit: (t) => (v.out ? fs.writeFileSync(v.out, `${t}\n`, "utf8") : process.stdout.write(`${t}\n`)) };
+}
+
+function parseClaudeOutput(stdout, fallbackDurationSeconds = null) {
+  const lines = String(stdout ?? "").split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+  if (!lines.length) throw new Error("Empty claude output");
+  const events = lines.flatMap((l) => { if (!l.startsWith("{")) return []; try { return [JSON.parse(l)]; } catch { return []; } });
+  if (!events.length) events.push(JSON.parse(String(stdout)));
+  const init = events.findLast((e) => e?.type === "system" && e?.subtype === "init");
+  const fin = events.findLast((e) => e?.type === "result") ?? events.at(-1);
+  return {
+    output: String(fin?.result ?? ""),
+    costUsd: typeof fin?.total_cost_usd === "number" ? fin.total_cost_usd : null,
+    durationSeconds: typeof fin?.duration_ms === "number" ? fin.duration_ms / 1000 : fallbackDurationSeconds,
+    isError: Boolean(fin?.is_error),
+    loadedSkills: Array.isArray(init?.skills) ? init.skills : [],
+  };
+}
 
 const SKILLS_ROOT = path.resolve(import.meta.dirname, "../../../skills");
 const VALID_ARMS = ["without", "1-sentence", "full"];
