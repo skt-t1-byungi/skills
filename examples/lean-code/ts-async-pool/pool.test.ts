@@ -4,6 +4,11 @@
 //   before:  5파일 165L (Deferred · TimeoutController · TaskQueue 클래스 분리)
 //   without: 1파일  63L (수동 parent->child abort addEventListener/removeEventListener 배선)
 //   with:    1파일  48L (Web 표준 AbortSignal.any 합성으로 수동 리스너 배선 제거)
+// Edge-case delta (with vs before):
+//   - `worker`가 동기 `throw`를 던질 때(예: `if (n < 0) throw new Error("negative")`):
+//     before·without은 reject 후 정상 종료(`exit=0`)하지만, with는 `withTimeout`(L40–44)에서
+//     `Promise.race` 진입 전 `aborted`를 먼저 생성해 `fn(signal)` 동기 예외 뒤 `lane`의 `catch`가
+//     `group.abort(err)`를 호출하면 unhandled Promise rejection(`exit=1`)이 발생한다.
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { setTimeout as delay } from "node:timers/promises";
