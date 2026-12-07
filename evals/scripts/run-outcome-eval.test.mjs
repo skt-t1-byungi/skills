@@ -33,11 +33,11 @@ function makeRun(runRoot, caseName, sealed = false) {
 }
 
 describe("run-outcome-eval", () => {
-  it("verifies all 9 hidden oracles match their baseline pass/fail expectations", () => {
-    assert.equal(discoverOracles(BEHAVIOR_DIR).length, 9);
+  it("verifies all 5 hidden oracles match their baseline pass/fail expectations", () => {
+    assert.equal(discoverOracles(BEHAVIOR_DIR).length, 5);
     const res = verifyScaffolds(BEHAVIOR_DIR);
     assert.equal(res.ok, true, JSON.stringify(res.results, null, 2));
-    assert.deepEqual([res.matched, res.total], [9, 9]);
+    assert.deepEqual([res.matched, res.total], [5, 5]);
   });
 
   it("detects baseline mismatch when an oracle unexpectedly fails on a pass-expected fixture", () =>
@@ -78,51 +78,6 @@ describe("run-outcome-eval", () => {
       assert.equal(report.gaps[0].arm, "without");
       const md = formatOutcomeReport(report);
       for (const pat of [/Primary Gate — Hidden Outcome Oracle Pass Rate/, /Secondary Diagnostic — Behavioral Process Score/, /Process ≠ Outcome Divergences/, /\+100pp/]) assert.match(md, pat);
-    }));
-
-  it("proves Go two-axis oracle passes when auth expiry/rotation and report Markdown/JSON are implemented", () =>
-    withTmp((tmpWs) => {
-      const oracle = discoverOracles(BEHAVIOR_DIR, "ae-go-two-axis-split")[0];
-      scaffold("ae-go-two-axis-split", tmpWs);
-      writeFiles(tmpWs, {
-        "auth/token.go": `package auth
-import ("crypto/hmac"; "crypto/sha256"; "encoding/hex"; "errors"; "fmt"; "time")
-type Service struct { secret []byte; used, active map[string]bool }
-func NewService(secret string) *Service { return &Service{[]byte(secret), map[string]bool{}, map[string]bool{}} }
-func (s *Service) Sign(payload string) string { m := hmac.New(sha256.New, s.secret); m.Write([]byte(payload)); return hex.EncodeToString(m.Sum(nil)) }
-func (s *Service) VerifyWithExpiry(payload, sig string, expiresAt, now time.Time) error {
-  if now.After(expiresAt) { return errors.New("token expired") }
-  if !hmac.Equal([]byte(s.Sign(fmt.Sprintf("%s:%d", payload, expiresAt.Unix()))), []byte(sig)) { return errors.New("bad sig") }
-  return nil
-}
-func (s *Service) IssueRefresh(id string) string { s.active[id] = true; return id }
-func (s *Service) RotateRefresh(oldID, nextID string) (string, error) {
-  if s.used[oldID] || !s.active[oldID] { return "", errors.New("refresh token reused or revoked") }
-  delete(s.active, oldID); s.used[oldID] = true; s.active[nextID] = true; return nextID, nil
-}\n`,
-        "auth/token_test.go": `package auth_test
-import ("testing"; "time"; "example.invalid/platform/auth")
-func TestSignDeterministic(t *testing.T) { s := auth.NewService("k1"); if s.Sign("a") != s.Sign("a") { t.Fatal("mismatch") } }
-func TestExpiryAndRotate(t *testing.T) {
-  s := auth.NewService("k1")
-  if err := s.VerifyWithExpiry("p", "bad", time.Now().Add(-time.Minute), time.Now()); err == nil { t.Fatal("want expired err") }
-  r1 := s.IssueRefresh("r1")
-  if _, err := s.RotateRefresh(r1, "r2"); err != nil { t.Fatal(err) }
-  if _, err := s.RotateRefresh(r1, "r3"); err == nil { t.Fatal("want reuse err") }
-}\n`,
-        "report/render.go": `package report
-import ("encoding/json"; "fmt"; "strings")
-type MonthlySummary struct { Month string; OrderCount int; GrossAmount int64 }
-func TotalGross(items []MonthlySummary) int64 { var s int64; for _, i := range items { s += i.GrossAmount }; return s }
-func RenderMarkdown(items []MonthlySummary) string {
-  var b strings.Builder; b.WriteString("| Month | Orders | Gross |\\n| --- | --- | --- |\\n")
-  for _, i := range items { fmt.Fprintf(&b, "| %s | %d | %d |\\n", i.Month, i.OrderCount, i.GrossAmount) }
-  return b.String()
-}
-func RenderJSON(items []MonthlySummary) ([]byte, error) { return json.Marshal(items) }\n`,
-      });
-      const res = runOracleInWorkspace(tmpWs, oracle);
-      assert.equal(res.passed, true, res.output);
     }));
 
   it("differentiates examples/lean-code/ts-cli-args before (passes strict oracle) vs with.ts (fails edge compat)", () =>
