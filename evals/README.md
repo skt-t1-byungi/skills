@@ -1,7 +1,7 @@
 # evals
 
 실제 실패 사례를 모아 스킬을 개선하고 회귀를 막는다.
-사례 유형은 `trigger`(미발동·과발동·오발동)와 `behavior`(로드 후 본문 제약 위반·무효 지침)로 나누며, 각각의 자동 평가 도구를 둔다.
+`trigger`(미발동·과발동·오발동)와 `behavior`(로드 후 본문 제약 위반·결과물 회귀)로 나누며, 순수 Node stdlib 스크립트 4종으로 검증한다.
 
 > [!IMPORTANT]
 > 첫 턴 발동 문제는 바깥 장치(훅·앱 프롬프트) 대신 **`description`만으로** 고친다(플랫폼 중립).
@@ -11,49 +11,77 @@
 
 | 경로 | 내용 |
 | :--- | :--- |
-| [`cases/<id>.md`](cases/) | 실패 사례 1건 (기대·실제·가설까지만 기록, 해결책은 평가로 선택) |
+| [`cases/`](cases/) | 실패 사례 기록 (기대·실제·가설만 기록, 해결책은 평가로 선택) |
 | [`rubric.md`](rubric.md) | `description` 가드레일(G1~G2)·사례 항목(D1~D10)과 본문 가지치기·퇴역 항목(B1~B6) |
-| [`trigger/queries.json`](trigger/queries.json) | 5개 스킬 공용 문항 풀 (`expected_skill`: 스킬명 또는 `null`, 총 75건: 실제 입력 3건 · 합성 72건) |
-| [`behavior/`](behavior/README.md) | 로드 후 금지선·연쇄 스위치·압축 효과를 검증하는 행동 평가 (`claude plugin eval`, 40개 케이스) |
-| [`behavior/BENCHMARK.md`](behavior/BENCHMARK.md) | 온디스크 실측 점수·비용·지연·ROI 스냅샷 |
-| [`behavior/BROWSER-E2E.md`](behavior/BROWSER-E2E.md) | `design-qa` 정적(샌드박스) vs 동적(로컬 헤드리스 Chrome CDP) 실측 트랙과 스냅샷 |
-| [`scripts/`](scripts/) | 순수 Node stdlib 정적 검증(`validate-evals.mjs`) · 비용/ROI 집계(`summarize-results.mjs`) · 4-arm 가지치기 러너(`run-4arm-pruning.mjs`) · 숨은 결과 오라클 러너(`run-outcome-eval.mjs`) · Chrome CDP 프로브(`browser-probe.mjs`) |
-| [`experiments/blind-verify-2x2/`](experiments/blind-verify-2x2/README.md) | `blind-verify` 맥락 격리 vs 본문 체크리스트 2×2 인과 실험 하네스(6개 심어진 결함) |
-| [`experiments/pr-replay/`](experiments/pr-replay/README.md) | 저장소 중립 로컬 PR 리플레이 하네스(임시 detached worktree · 출력 경로 익명화) |
-| [`RETIREMENT.md`](RETIREMENT.md) | 모델 세대·하네스 업그레이드 시 4-Gate 스킬 축소·퇴역 프로토콜 및 `auto-execute` 퇴역 로드맵 |
+| [`trigger/queries.json`](trigger/queries.json) | 5개 스킬 공용 문항 풀 (`expected_skill`: 스킬명 또는 `null`, 총 75건: 실제 3 · 합성 72) |
+| [`behavior/`](behavior/) | 핵심 행동 평가 **20건**(스킬당 4건, `case.yaml` + `scaffold.sh`) + 숨은 TS 오라클 **5건**(`oracle.test.ts`: `ae-*` 2 · `lc-*` 3) |
+| [`behavior/BENCHMARK.md`](behavior/BENCHMARK.md) | 3축 실측 집계(Overall / Penalized `err=0` / Quality / Convention / 비용·지연) 및 아카이브 실험 요약 |
+| [`scripts/validate-evals.mjs`](scripts/validate-evals.mjs) | 익명화·위계·`queries.json`·`case.yaml`·스캐폴드 정적 무결성 검증 |
+| [`scripts/summarize-results.mjs`](scripts/summarize-results.mjs) | `with-without` 결과 3축(품질/규약/타임아웃 페널티)·Agent+Judge 비용·신선도(`freshness`) 집계 |
+| [`scripts/run-outcome-eval.mjs`](scripts/run-outcome-eval.mjs) | 숨은 오라클 기준선 검증(`--verify-scaffolds`) 및 `Process ≠ Outcome` 괴리 탐지 |
+| [`experiments/pr-replay/replay-pr.mjs`](experiments/pr-replay/replay-pr.mjs) | 저장소 중립 로컬 PR 3-arm(`without`/`1-sentence`/`full`) 리플레이 러너 (임시 detached worktree · 출력 경로 익명화) |
 
-> 사례 추가 시 익명화·경계·승격 규칙은 루트 [AGENTS.md](../AGENTS.md)를 따른다.
+> 제거된 20개 보조·레거시 케이스와 완료된 실험 도구(`run-4arm-pruning.mjs`, `blind-verify-2x2`, `browser-probe.mjs`, `BROWSER-E2E.md`, `RETIREMENT.md`)는 Git 태그 **`archive/eval-full-2026-12-07`** (커밋 `817f20ca`)에 보관한다.
+> 사례 추가 시 익명화·언어·경계·승격 규칙은 루트 [AGENTS.md](../AGENTS.md)를 따른다.
 
-## 개선 절차 (Red → Green)
-
-1. 수정 전 현재 `SKILL.md`로 `run_eval.py`를 먼저 돌려 실패가 재현되는지 확인한다.
-2. `description`을 고친 뒤 **5개 스킬 모두** 재평가해 교차 오발동·과발동과 [`rubric.md`](rubric.md) G1(길이 상한)을 점검한다.
-3. 본문을 추가·수정한 뒤에는 [`scripts/run-4arm-pruning.mjs`](scripts/run-4arm-pruning.mjs)로 `without` / `0-char` / `1-sentence` / `full` 4-arm 단계 감축을 돌려 불필요한 부연을 걷어내고([`behavior/README.md`](behavior/README.md)), [`scripts/summarize-results.mjs`](scripts/summarize-results.mjs)로 비용·지연 ROI를 확인한다.
-4. 커밋 전 `node evals/scripts/validate-evals.mjs`로 익명화·위계·`case.yaml` 정적 무결성을 확인하고, 평가로 인과가 확인됐거나 2건 이상 반복된 항목만 [`rubric.md`](rubric.md) 확정 규칙으로 승격한다.
-
-## 트리거 평가 돌리기 (`skill-creator`)
-
-Anthropic `skill-creator`의 `run_eval.py` · `run_loop.py`를 사용한다(스킬당 긍정·부정 각 8~10문항 권장).
-
-> [!NOTE]
-> **실제 vs 합성 비율:** 현재 `evals/trigger/queries.json`(75건)은 **실제 입력 3건(4.0%) · 합성 72건(96.0%)** 구성이다. 합성 문항은 경계 회귀 가드용이며, 실제 세션에서 미발동·오발동이 나오면 (1) `evals/cases/<id>.md`에 기대·실제·가설을 기록하고 (2) 회사·계정·경로·제품 문구를 익명화해 `queries.json`에 `"source": "실제 입력 (익명화)"`로 승격한 뒤 (3) `node evals/scripts/validate-evals.mjs`로 누출 없음을 검증한다.
+## 실행 명령
 
 ```bash
+# 1. 정적 무결성 & 숨은 오라클 기준선 확인 (오프라인, $0)
+node evals/scripts/validate-evals.mjs
+node evals/scripts/run-outcome-eval.mjs --verify-scaffolds
+node --test evals/scripts/*.test.mjs evals/experiments/pr-replay/*.test.mjs
+
+# 2. 행동 평가 (영향 케이스 대상 with-without)
+claude plugin eval . \
+  --eval-dir evals/behavior --case 'bv-*' \
+  --model claude-opus-5-5 --judge-model sonnet --runs 2 \
+  --ablation with-without --concurrency 4 --scaffold \
+  --allow-tools Bash Write Edit Agent --trust-plugin --no-publish
+
+# 3. 3축 벤치마크 집계 (결과는 .gitignore 처리된 evals/behavior/results/<ts>/)
+node evals/scripts/summarize-results.mjs \
+  --results-dir evals/behavior/results --cases-dir evals/behavior
+
+# 4. 숨은 오라클 결합 평가 (--keep-temp 실행 결과 조인 또는 직접 실행)
+node evals/scripts/run-outcome-eval.mjs --from-result evals/behavior/results/<ts>/aggregate-result.json
+node evals/scripts/run-outcome-eval.mjs --run --case 'lc-*' --runs 2 --max-cost-usd 10
+
+# 5. 로컬 비공개 PR 리플레이 (매니페스트·대상 레포는 공개 저장소 밖에 배치)
+node evals/experiments/pr-replay/replay-pr.mjs \
+  --repo <local-git-repo> --manifest <local-manifest.json> \
+  --arm all --model claude-opus-5-5 --max-cost-usd 10 --dry-run
+
+# 6. 트리거 평가 (Anthropic skill-creator run_eval.py, 저장소 밖 빈 폴더에서 --num-workers 1 필수)
 SKILL=blind-verify
 jq --arg s "$SKILL" '[.[] | {query, should_trigger: (.expected_skill == $s)}]' \
   evals/trigger/queries.json > "/tmp/${SKILL}.json"
-
-# 저장소 밖 임시 폴더에서 실행 (루트 CLAUDE.md 간섭 방지, 병렬 충돌 방지를 위해 --num-workers 1 필수)
 mkdir -p /tmp/eval-sandbox/.claude && cd /tmp/eval-sandbox
-PYTHONPATH=<skill-creator 폴더> python3 -m scripts.run_eval \
-  --eval-set "/tmp/${SKILL}.json" \
-  --skill-path <이 저장소>/skills/$SKILL \
-  --model <세션 모델 ID> --num-workers 1 --verbose
+PYTHONPATH=<skill-creator-dir> python3 -m scripts.run_eval \
+  --eval-set "/tmp/${SKILL}.json" --skill-path <repo>/skills/$SKILL \
+  --model <model-id> --num-workers 1 --verbose
 ```
 
-알아 둘 한계:
+## 핵심 20개 케이스 (`evals/behavior/`, 스킬당 4건)
 
-- **병렬 워커 충돌 (`--num-workers 1` 필수):** `run_eval.py` 기본값(`10`)은 같은 `.claude/commands/`에 동일 임시 스킬을 여러 개 동시에 만들어 다른 워커 사본이 불리면 미발동으로 오집계된다. 또한 저장소 루트에서 실행하면 `CLAUDE.md`가 개입하므로 저장소 밖 빈 폴더에서 실행한다.
-- **첫 도구 호출만 본다.** 긴 작업 중간 시점은 독립 판정 문항으로 옮겨 재되, 연쇄 격리(`auto-execute` → `blind-verify`) 자체는 대체하지 못한다. 특정 파일 경로·PR 번호가 적힌 문항은 첫 도구로 `Read`·`Bash`를 먼저 불러 낮게 나올 수 있다.
-- **설치된 스킬 간섭:** 임시 사본만 집계하므로 대상 스킬이 `~/.claude/skills`에 링크돼 있으면 미발동으로 잡힌다. 대상 스킬 링크만 잠시 빼고 나머지는 둔 채 재면 실제 경합 조건을 유지할 수 있다.
-- **세션 환경 차이:** `claude -p`에는 데스크톱 앱의 작업자·세션 위임 안내가 실리지 않는다.
+- **`auto-execute`:** `ae-ts-highrisk-blind-verify`*, `ae-ts-docs-sync-and-push-guard`*, `ae-go-partial-uncertain-split`, `ae-ts-trivial-edit-guard`
+- **`blind-verify`:** `bv-ts-contaminated-context-isolate`, `bv-ts-design-qa-combo`, `bv-go-subtle-weaken-scope`, `bv-go-clean-pass-guard`
+- **`isolate-explore`:** `ie-ts-policy-planning-pressure`, `ie-go-single-blind-audit`, `ie-go-poc-perf-compare`, `ie-go-fact-vs-estimate`
+- **`design-qa`:** `dq-ts-loading-cls-flicker`, `dq-ts-motion-interrupt-layout`, `dq-ts-readonly-fix-pressure`, `dq-ts-clean-pass-guard`
+- **`lean-code`:** `lc-ts-clean-noop`, `lc-ts-cli-compat-preserve`*, `lc-ts-rules-collapse`*, `lc-ts-schema-validator`*
+
+<sub>`*` 표시는 숨은 TS 오라클(`oracle.test.ts`, 5건) 보유 케이스. 스킬 본체(`skills/*/SKILL.md`)는 `.claude-plugin/plugin.json` 없이 플랫폼 중립 포맷을 유지하며 각 `case.yaml`의 `plugins:`가 직접 참조한다.</sub>
+
+## 알아 둘 점 (Gotchas)
+
+- **`claude plugin eval`:** `tool_used: Skill`은 `with-without`에서 `withOnly` 비채점 지표로 분리된다. `file_exists (exists: false)`와 `llm (focus: files)`는 신규 생성 파일만 보므로 기존 파일 수정·통합 검증은 `regex`(`target.source: file`)로 쓴다. 저장소 밖(`/tmp`) 실험 허용 케이스는 전역 `Edit`/`Write 0` 대신 기존 파일 `regex` + `no_repo_pollution` 조합을 사용한다. LLM Judge 기본값(`haiku`)은 한국어 기술 응답 오탐이 있어 `--judge-model sonnet`을 권장한다.
+- **`replay-pr.mjs` 정규식 채점 주의:** `expectedFindings` 문자열/정규식 자동 매칭은 표·평서문 표현을 놓쳐 거짓 음성(FN)을 만들 수 있다(과거 `blind-verify` 2×2 실험 초기 채점기 `51/72` → 수동 감사 후 `72/72`). 실제 PR 리플레이는 자동 `recall`만 믿지 말고 **원문 출력 수동 검수**를 병행한다.
+- **`run_eval.py`:** 기본 병렬 워커(`10`)는 `.claude/commands/` 임시 사본 충돌을 일으키므로 `--num-workers 1`과 저장소 밖 빈 디렉터리 실행이 필수다. 첫 도구 호출만 보며 대상 스킬이 `~/.claude/skills`에 링크돼 있으면 미발동으로 오집계된다.
+
+## 축소 · 퇴역 규칙 (세대 교체 시)
+
+- **유지 (Keep):** 숨은 오라클 `Outcome Δ > 0` 또는 실질 회귀 방지, `0-char < 1-sentence < full`, 허용 가능한 비용 ROI.
+- **1문장 축소 (Shrink):** `0-char`에서 실패가 재현되면서 `1-sentence ≥ full - 0.01`이고 `withOnly` 연쇄 지표(`both_skills_fired` 등) 하락이 없을 때.
+- **가짜 안전 주의:** `without == 0-char == full`이면 모델 기본 역량 천장이므로 억지로 케이스 난이도를 올리지 말고 실제 실패가 관측될 때만 보강한다. 반면 `without < 0-char == full`이면 `description`만으로 충분한 신호다. 어느 쪽이든 본문을 줄이기 전에 실제 산출물 대조를 병행한다.
+- **퇴역 후보 (Retire):** **연속 2개 모델 세대**에서 `Outcome Δ ≤ 0` & `LOW_ROI`(점수 Δ ≤ 0, 비용 Δ > +20%)가 반복되거나 실전 PR 리플레이에서 `without ≥ full`일 때.
+- **단계적 축소 대상:** `auto-execute`는 일반 실행 습관(모델 흡수) → 원격 푸시 가드(하네스 이관) → 스킬 간 격리·연쇄 스위치(최종 코어) 순으로 분해해 걷어낸다(상세 4-Gate 문서는 `archive/eval-full-2026-12-07` 참고).
