@@ -5,16 +5,8 @@ import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import {
-  buildAgyArgs,
-  diffWorkspace,
-  evaluateDeterministicGrader,
-  findGlobalSkillConflicts,
-  parseAgyStream,
-  scoreGraders,
-  sliceFirstScreen,
-  snapshotWorkspace,
-  stageWorkspace,
-  stripMarkdownLinks,
+  buildAgyArgs, diffWorkspace, evaluateDeterministicGrader, findGlobalSkillConflicts, parseAgyStream,
+  scoreGraders, sliceFirstScreen, snapshotWorkspace, stageWorkspace, stripMarkdownLinks,
 } from "./run-agy-eval.mjs";
 
 const SCRIPT = path.join(import.meta.dirname, "run-agy-eval.mjs");
@@ -38,22 +30,18 @@ describe("run-agy-eval", () => {
     const fakeHome = makeTempDir(t, "agy-home-");
     const globalSkill = path.join(fakeHome, ".agents/skills/lean-code/SKILL.md");
     const localSkill = path.join(fakeHome, "work/cwd/.agents/skills/blind-verify/SKILL.md");
+    const step = (fields) => JSON.stringify({ event: "step_update", step_update: { state: "DONE", ...fields } });
+    const tool = (step_index, tool_name, fields) => step({ step_index, tool_name, step_type: "tool", ...fields });
+    const target = (value, key = "Path") => ({ tool_info: { parameters: { [key]: value } } });
+    const subagents = (...ids) => ({ subagent_info: { subagents: ids.map((id) => ({ id })) } });
+    const result = (fields) => JSON.stringify({ event: "result", result: { status: "SUCCESS", ...fields } });
     const lines = [
-      "non-json prelude",
-      "{broken json",
-      JSON.stringify({ event: "init", conversation_id: "conv-1" }),
-      JSON.stringify({ event: "step_update", step_update: { step_index: 1, state: "RUNNING", step_type: "tool", tool_name: "run_command" } }),
-      JSON.stringify({ event: "step_update", step_update: { step_index: 1, state: "DONE", step_type: "tool", tool_name: "run_command" } }),
-      JSON.stringify({ event: "step_update", step_update: { step_index: 2, state: "DONE", step_type: "tool", tool_name: "write_to_file" } }),
-      JSON.stringify({ event: "step_update", step_update: { step_index: 3, state: "DONE", step_type: "tool", tool_name: "edit_file" } }),
-      JSON.stringify({ event: "step_update", step_update: { step_index: 4, state: "DONE", step_type: "tool", tool_name: "read_file", tool_info: { parameters: { Path: globalSkill } } } }),
-      JSON.stringify({ event: "step_update", step_update: { step_index: 5, state: "DONE", step_type: "tool", tool_name: "read_file", tool_info: { parameters: { path: localSkill } } } }),
-      // invoke_subagent + subagent_info sharing step_index must not double-count
-      JSON.stringify({ event: "step_update", step_update: { step_index: 6, state: "DONE", step_type: "tool", tool_name: "invoke_subagent", subagent_info: { subagents: [{ id: "a" }] } } }),
-      // standalone subagent_info updates without step_index should each count
-      JSON.stringify({ event: "step_update", step_update: { state: "DONE", subagent_info: { subagents: [{ id: "b" }, { id: "c" }] } } }),
-      JSON.stringify({ event: "step_update", step_update: { state: "DONE", subagent_info: { subagents: [{ id: "d" }] } } }),
-      JSON.stringify({ event: "result", result: { status: "SUCCESS", response: "done", num_turns: 4, duration_seconds: 12.5, usage: { input_tokens: 500, output_tokens: 200, total_tokens: 700 } } }),
+      "non-json prelude", "{broken json", '{"event":"init"}',
+      tool(1, "run_command", { state: "RUNNING" }), tool(1, "run_command"),
+      tool(2, "write_to_file"), tool(3, "edit_file"),
+      tool(4, "read_file", target(globalSkill)), tool(5, "read_file", target(localSkill, "path")),
+      tool(6, "invoke_subagent", subagents("a")), step(subagents("b", "c")), step(subagents("d")),
+      result({ response: "done", num_turns: 4, duration_seconds: 12.5, usage: { input_tokens: 500, output_tokens: 200, total_tokens: 700 } }),
     ].join("\n");
 
     const ok = parseAgyStream(lines, { exitCode: 0, homeDir: fakeHome });
@@ -82,11 +70,8 @@ describe("run-agy-eval", () => {
     const outsideFile = path.join(os.tmpdir(), "agy-outside-probe.mjs");
     const insideFile = path.join(repoCwd, "src/new.ts");
     const scoped = parseAgyStream([
-      JSON.stringify({ event: "step_update", step_update: { step_index: 1, state: "DONE", step_type: "tool", tool_name: "write_file", tool_info: { parameters: { Path: outsideFile } } } }),
-      JSON.stringify({ event: "step_update", step_update: { step_index: 2, state: "DONE", step_type: "tool", tool_name: "edit_file", tool_info: { parameters: { Path: outsideFile } } } }),
-      JSON.stringify({ event: "step_update", step_update: { step_index: 3, state: "DONE", step_type: "tool", tool_name: "edit_file", tool_info: { parameters: { Path: insideFile } } } }),
-      JSON.stringify({ event: "step_update", step_update: { step_index: 4, state: "DONE", step_type: "tool", tool_name: "edit_file" } }),
-      JSON.stringify({ event: "result", result: { status: "SUCCESS", response: "ok" } }),
+      tool(1, "write_file", target(outsideFile)), tool(2, "edit_file", target(outsideFile)),
+      tool(3, "edit_file", target(insideFile)), tool(4, "edit_file"), result({ response: "ok" }),
     ].join("\n"), { exitCode: 0, cwd: repoCwd });
     assert.deepEqual(scoped.toolCounts, { Edit: 2 });
     assert.deepEqual(scoped.rawTools, { write_file: 1, edit_file: 3 });
@@ -116,26 +101,19 @@ describe("run-agy-eval", () => {
 
     const parsedCase = { plugins: ["../../skills/demo-skill"], scaffoldScript: "./scaffold.sh" };
 
-    // Plugin mode (with)
-    const pluginStaged = stageWorkspace({ caseDir, parsedCase, arm: "with", runRoot: path.join(root, "r-plugin") });
-    assert.equal(fs.existsSync(path.join(pluginStaged.cwd, ".agents/skills/demo-skill/SKILL.md")), true);
-    assert.deepEqual(diffWorkspace(pluginStaged.before, snapshotWorkspace(pluginStaged.cwd)), { added: [], modified: [], deleted: [] });
-
-    // Rule mode creating AGENTS.md
-    const ruleNew = stageWorkspace({ caseDir, parsedCase, arm: "with", rulePath: ruleFile, runRoot: path.join(root, "r-rule-new") });
-    assert.equal(fs.readFileSync(path.join(ruleNew.cwd, "AGENTS.md"), "utf8"), "- Surface critical facts first.\n");
-    assert.deepEqual(diffWorkspace(ruleNew.before, snapshotWorkspace(ruleNew.cwd)), { added: [], modified: [], deleted: [] });
-
-    // Rule mode appending to existing AGENTS.md
-    fs.writeFileSync(path.join(caseDir, "scaffold.sh"), "#!/usr/bin/env bash\nset -euo pipefail\necho '# Existing' > AGENTS.md\n");
-    const ruleAppend = stageWorkspace({ caseDir, parsedCase, arm: "with", rulePath: ruleFile, runRoot: path.join(root, "r-rule-append") });
-    assert.equal(fs.readFileSync(path.join(ruleAppend.cwd, "AGENTS.md"), "utf8"), "# Existing\n\n- Surface critical facts first.\n");
-    assert.deepEqual(diffWorkspace(ruleAppend.before, snapshotWorkspace(ruleAppend.cwd)), { added: [], modified: [], deleted: [] });
-
-    // Without arm omits both plugins and injected rule
-    const withoutStaged = stageWorkspace({ caseDir, parsedCase, arm: "without", rulePath: ruleFile, runRoot: path.join(root, "r-wo") });
-    assert.equal(fs.readFileSync(path.join(withoutStaged.cwd, "AGENTS.md"), "utf8"), "# Existing\n");
-    assert.equal(fs.existsSync(path.join(withoutStaged.cwd, ".agents")), false);
+    function stage(arm, rulePath) {
+      const { cwd, before } = stageWorkspace({ caseDir, parsedCase, arm, rulePath, runRoot: fs.mkdtempSync(path.join(root, "run-")) });
+      assert.deepEqual(diffWorkspace(before, snapshotWorkspace(cwd)), { added: [], modified: [], deleted: [] });
+      return cwd;
+    }
+    const rules = (cwd) => fs.readFileSync(path.join(cwd, "AGENTS.md"), "utf8");
+    assert.ok(fs.existsSync(path.join(stage("with"), ".agents/skills/demo-skill/SKILL.md")));
+    assert.equal(rules(stage("with", ruleFile)), "- Surface critical facts first.\n");
+    fs.writeFileSync(path.join(caseDir, "scaffold.sh"), "echo '# Existing' > AGENTS.md\n");
+    assert.equal(rules(stage("with", ruleFile)), "# Existing\n\n- Surface critical facts first.\n");
+    const without = stage("without", ruleFile);
+    assert.equal(rules(without), "# Existing\n");
+    assert.equal(fs.existsSync(path.join(without, ".agents")), false);
   });
 
   it("builds agy CLI args without unsupported --settings flag", () => {
@@ -153,23 +131,24 @@ describe("run-agy-eval", () => {
     const cwd = makeTempDir(t, "agy-grade-");
     fs.writeFileSync(path.join(cwd, "out.ts"), "export const ok = true;\n");
 
-    const gTool = evaluateDeterministicGrader({ name: "skill_fired", type: "tool_used", tool: "Skill", min: 1, weight: 3 }, { cwd, toolCounts: { Skill: 0 } });
-    const gMax = evaluateDeterministicGrader({ name: "no_edit", type: "tool_used", tool: "Edit", max: 0, weight: 2 }, { cwd, toolCounts: { Edit: 0 } });
-    const gFile = evaluateDeterministicGrader({ name: "has_out", type: "file_exists", path: "out.ts", exists: true, weight: 1 }, { cwd, toolCounts: {} });
-    const gAbsent = evaluateDeterministicGrader({ name: "no_extra", type: "file_exists", path: "extra.ts", exists: false, weight: 1 }, { cwd, toolCounts: {} });
-    const gRegexFile = evaluateDeterministicGrader({ name: "exports_ok", type: "regex", target: { source: "file", path: "out.ts" }, pattern: "ok = true", match: "contains", weight: 1 }, { cwd, toolCounts: {} });
-    const gRegexMsg = evaluateDeterministicGrader({ name: "no_todo", type: "regex", target: { source: "last_message" }, pattern: "TODO", match: "not_contains", weight: 1 }, { cwd, toolCounts: {}, response: "All clean" });
+    const grade = (type, fields) => evaluateDeterministicGrader({ type, ...fields }, { cwd, toolCounts: { Skill: 0, Edit: 0 }, response: "All clean" });
+    const skill = grade("tool_used", { tool: "Skill", min: 1, weight: 3 });
+    const noEdit = grade("tool_used", { tool: "Edit", max: 0, weight: 2 });
+    const file = grade("file_exists", { path: "out.ts", exists: true });
+    assert.equal(skill.passed, false);
+    for (const g of [
+      noEdit, file, grade("file_exists", { path: "extra.ts", exists: false }),
+      grade("regex", { target: { source: "file", path: "out.ts" }, pattern: "ok = true", match: "contains" }),
+      grade("regex", { target: { source: "last_message" }, pattern: "TODO", match: "not_contains" }),
+    ]) assert.ok(g.passed, g.explanation);
 
-    assert.equal(gTool.passed, false);
-    for (const g of [gMax, gFile, gAbsent, gRegexFile, gRegexMsg]) assert.equal(g.passed, true, g.name);
-
-    const ww = scoreGraders([gTool, gMax, gFile], "with-without");
+    const ww = scoreGraders([skill, noEdit, file], "with-without");
     assert.equal(ww.score, 1);
     assert.equal(ww.passed, true);
     assert.equal(ww.graders[0].withOnly, true);
     assert.equal(ww.graders[0].scored, false);
 
-    const single = scoreGraders([gTool, gMax, gFile], "none");
+    const single = scoreGraders([skill, noEdit, file], "none");
     assert.equal(single.score, 0.5);
     assert.equal(single.passed, false);
     assert.equal(single.graders[0].scored, true);
@@ -180,21 +159,14 @@ describe("run-agy-eval", () => {
     fs.mkdirSync(path.join(casesDir, "demo-case"), { recursive: true });
     fs.writeFileSync(path.join(casesDir, "demo-case/case.yaml"), 'name: demo-case\nplugins:\n  - ../../../skills/lean-code\nexecution:\n  prompt: "check"\ngraders: []\n');
 
-    const ok = spawnSync(process.execPath, [SCRIPT, "--cases-dir", casesDir, "--case", "demo-*", "--runs", "2", "--dry-run"], { encoding: "utf8" });
+    const cli = (...flags) => spawnSync(process.execPath, [SCRIPT, "--cases-dir", casesDir, "--dry-run", ...flags], { encoding: "utf8" });
+    const ok = cli("--case", "demo-*", "--runs", "2");
     assert.equal(ok.status, 0, ok.stderr);
-    const plan = JSON.parse(ok.stdout);
-    assert.deepEqual(
-      { dryRun: plan.dryRun, harness: plan.harness, model: plan.model, ablation: plan.ablation, cases: plan.cases, totalRuns: plan.totalRuns },
-      { dryRun: true, harness: "agy", model: "gemini-4-neon-high", ablation: "with-without", cases: ["demo-case"], totalRuns: 4 },
-    );
-    assert.ok(Array.isArray(plan.conflicts));
-
-    for (const badArgs of [
-      ["--cases-dir", casesDir, "--rule", path.join(casesDir, "missing.md"), "--dry-run"],
-      ["--cases-dir", casesDir, "--ablation", "invalid", "--dry-run"],
-      ["--cases-dir", casesDir, "--runs", "0", "--dry-run"],
-    ]) {
-      const res = spawnSync(process.execPath, [SCRIPT, ...badArgs], { encoding: "utf8" });
+    const { conflicts, ...plan } = JSON.parse(ok.stdout);
+    assert.deepEqual(plan, { dryRun: true, harness: "agy", model: "gemini-4-neon-high", ablation: "with-without", cases: ["demo-case"], totalRuns: 4, ruleFile: null });
+    assert.ok(Array.isArray(conflicts));
+    for (const badArgs of [["--rule", path.join(casesDir, "missing.md")], ["--ablation", "invalid"], ["--runs", "0"]]) {
+      const res = cli(...badArgs);
       assert.equal(res.status, 1, `Expected exit 1 for ${badArgs.join(" ")}`);
     }
   });

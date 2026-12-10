@@ -121,7 +121,7 @@ describe("run-outcome-eval", () => {
         sealTmp(realRoot);
         withUnsealedRunRoot(linkRoot, () => assert.deepEqual([modeOf(realRoot), modeOf(path.join(realRoot, "sealed"))], [0o500, 0o000]));
       });
-    }, REPO_ROOT, ".tmp-outcome-guard-"));
+    }, os.homedir(), ".tmp-outcome-guard-"));
 
   it("builds valid --keep-temp --json --threshold 0 --concurrency command arguments for --run mode", () => {
     const args = buildRunCommandArgs({ caseGlob: "ae-*", runs: 2, concurrency: 2, maxCostUsd: 5, jsonOut: "/tmp/out.json" });
