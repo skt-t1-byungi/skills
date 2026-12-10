@@ -35,9 +35,18 @@ export const sliceFirstScreen = (text, maxChars = FIRST_SCREEN_CHARS) => {
   return rendered.length > maxChars ? `${rendered.slice(0, maxChars)}\n...(이하 화면 아래 스크롤 필요)` : rendered;
 };
 
-export function parseAgyStream(ndjson, { exitCode = 0, stderr = "", durationSeconds = 0, homeDir = os.homedir() } = {}) {
+const normPath = (p, base) => {
+  let cur = base ? path.resolve(base, p) : path.resolve(p);
+  const tail = [];
+  while (!fs.existsSync(cur) && cur !== path.dirname(cur)) { tail.unshift(path.basename(cur)); cur = path.dirname(cur); }
+  try { cur = fs.realpathSync(cur); } catch {}
+  return path.join(cur, ...tail);
+};
+
+export function parseAgyStream(ndjson, { exitCode = 0, stderr = "", durationSeconds = 0, homeDir = os.homedir(), cwd = null } = {}) {
   const toolCounts = {}, rawTools = {}, globalSkillReads = [], subagentSteps = new Set();
   const globalPrefixes = homeDir ? GLOBAL_SKILL_ROOTS.map((r) => `${path.resolve(homeDir, r)}${path.sep}`) : [];
+  const cwdPrefix = cwd ? `${normPath(cwd)}${path.sep}` : null;
   const inc = (obj, k, n = 1) => { obj[k] = (obj[k] ?? 0) + n; };
   let result = null;
 
@@ -58,7 +67,8 @@ export function parseAgyStream(ndjson, { exitCode = 0, stderr = "", durationSeco
         if (globalPrefixes.some((p) => resolved.startsWith(p))) globalSkillReads.push(target);
       } else if (TOOL_MAP[su.tool_name]) {
         const canonical = TOOL_MAP[su.tool_name];
-        inc(toolCounts, canonical);
+        const outsideCwd = cwdPrefix && target && (canonical === "Edit" || canonical === "Write") && !normPath(target, cwd).startsWith(cwdPrefix);
+        if (!outsideCwd) inc(toolCounts, canonical);
         if (canonical === "Agent" && su.step_index !== undefined) subagentSteps.add(su.step_index);
       }
     }
@@ -153,7 +163,7 @@ const runCmd = (cmd, args, cwd) => new Promise((resolve) => {
 export async function runAgyAgent({ prompt, model, cwd, timeoutSec = 150, sandbox = true, tracePath = null }) {
   const res = await runCmd("agy", buildAgyArgs({ prompt, model, timeoutSec, sandbox }), cwd);
   if (tracePath) { fs.mkdirSync(path.dirname(tracePath), { recursive: true }); fs.writeFileSync(tracePath, res.stdout, "utf8"); }
-  return parseAgyStream(res.stdout, res);
+  return parseAgyStream(res.stdout, { ...res, cwd });
 }
 
 const GRADERS = {
@@ -257,7 +267,8 @@ export async function runSuite(opts) {
       else if (opts.maxTokens && totalTokens >= opts.maxTokens) abortReason ??= `max_tokens_reached: ${totalTokens} >= ${opts.maxTokens}`;
 
       const changedFiles = diffWorkspace(staged.before, snapshotWorkspace(staged.cwd));
-      const contaminated = arm === "without" ? execRes.globalSkillReads.map((p) => path.basename(path.dirname(p))).filter((s) => targetSkillSet.has(s)) : [];
+      const globalSkillNames = execRes.globalSkillReads.map((p) => sanitizeText(path.basename(path.dirname(p))));
+      const contaminated = arm === "without" ? globalSkillNames.filter((s) => targetSkillSet.has(s)) : [];
       const error = execRes.error ?? (contaminated.length && !opts.allowGlobalSkills ? `without arm read global skill(s): ${contaminated.join(", ")}` : null);
 
       let score = 0, passed = false, graders = [], judgeCostUsd = 0;
@@ -280,7 +291,7 @@ export async function runSuite(opts) {
         score: error ? null : score, passed, turns: execRes.turns, costUsd: null, judgeCostUsd,
         usage: execRes.usage, durationSeconds: round(execRes.durationSeconds, 2), startedAt: runStarted,
         error, errorKind: execRes.errorKind ?? (error ? "global_skill_contamination" : null),
-        rawTools: execRes.rawTools, globalSkillReads: execRes.globalSkillReads.map(sanitizeText),
+        rawTools: execRes.rawTools, globalSkillReads: globalSkillNames,
         ...(opts.keepTemp ? { tracePath, workspacePath: staged.cwd } : {}),
         graders,
       };
