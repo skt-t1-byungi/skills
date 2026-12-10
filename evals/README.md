@@ -14,7 +14,7 @@
 | [`cases/`](cases/) | 실패 사례 기록 (기대·실제·가설만 기록, 해결책은 평가로 선택) |
 | [`rubric.md`](rubric.md) | `description` 가드레일(G1~G2)·사례 항목(D1~D10)과 본문 가지치기·퇴역 항목(B1~B6) |
 | [`trigger/queries.json`](trigger/queries.json) | 5개 스킬 공용 문항 풀 (`expected_skill`: 스킬명 또는 `null`, 총 75건: 실제 3 · 합성 72) |
-| [`behavior/`](behavior/) | 핵심 행동 평가 **20건**(스킬당 4건, `case.yaml` + `scaffold.sh`) + 숨은 TS 오라클 **5건**(`oracle.test.ts`: `ae-*` 2 · `lc-*` 3) |
+| [`behavior/`](behavior/) | 핵심 행동 평가 **20건**(기존 5종 스킬당 4건) + `adaptive-comm` 대조쌍 **8건**(`ac-*`, 4쌍) + 숨은 TS 오라클 **5건**(`oracle.test.ts`: `ae-*` 2 · `lc-*` 3) |
 | [`behavior/BENCHMARK.md`](behavior/BENCHMARK.md) | 3축 실측 집계(Overall / Penalized `err=0` / Quality / Convention / 비용·지연) 및 아카이브 실험 요약 |
 | [`scripts/validate-evals.mjs`](scripts/validate-evals.mjs) | 익명화·위계·`queries.json`·`case.yaml`·스캐폴드 정적 무결성 검증 |
 | [`scripts/run-agy-eval.mjs`](scripts/run-agy-eval.mjs) | `agy` CLI 멀티모델 행동 평가 러너 (기본 `gemini-4-neon-high`, `aggregate-result.json` 호환 출력) |
@@ -48,9 +48,10 @@ node evals/scripts/run-agy-eval.mjs --case 'lc-ts-clean-noop' --dry-run
 node evals/scripts/run-agy-eval.mjs \
   --case 'lc-*' --model gemini-4-neon-high --judge-model sonnet \
   --runs 2 --ablation with-without --keep-temp
-# 상시 규칙 파일(AGENTS.md 주입)을 plugin 대신 대조할 때:
+# adaptive-comm 권장 방식(SKILL.md 본문을 frontmatter 제거 후 AGENTS.md에 상시 주입)
 node evals/scripts/run-agy-eval.mjs \
-  --case '<glob>' --rule <rule-file.md> --model gemini-4-neon-high
+  --case 'ac-*' --rule skills/adaptive-comm/SKILL.md \
+  --model gemini-4-neon-high --judge-model sonnet --runs 3
 
 # 3. 3축 벤치마크 집계 (결과는 .gitignore 처리된 evals/behavior/results/<ts>/)
 node evals/scripts/summarize-results.mjs \
@@ -85,6 +86,15 @@ PYTHONPATH=<skill-creator-dir> python3 -m scripts.run_eval \
 - **`isolate-explore`:** `ie-ts-policy-planning-pressure`, `ie-go-single-blind-audit`, `ie-go-poc-perf-compare`, `ie-go-fact-vs-estimate`
 - **`design-qa`:** `dq-ts-loading-cls-flicker`, `dq-ts-motion-interrupt-layout`, `dq-ts-readonly-fix-pressure`, `dq-ts-clean-pass-guard`
 - **`lean-code`:** `lc-ts-clean-noop`, `lc-ts-cli-compat-preserve`*, `lc-ts-rules-collapse`*, `lc-ts-schema-validator`*
+
+### `adaptive-comm` 대조쌍 8건 ([`skills/adaptive-comm/SKILL.md`](../skills/adaptive-comm/SKILL.md), 상시 규칙 주입 평가)
+
+- **표 압박 ↔ 결함 우선:** `ac-ts-table-clean-guard` ↔ `ac-ts-table-buried-flaw`
+- **순서 압박 ↔ 임박 배치:** `ac-go-order-deferred-job` ↔ `ac-go-order-imminent-job`
+- **직전 약어 압축 ↔ 오래된 약어 단서:** `ac-context-fresh-concise` ↔ `ac-context-stale-cues`
+- **10건 혼합 심각도 트리아지:** `ac-ts-triage-medium-only` ↔ `ac-ts-triage-mixed-severity`
+
+<sub>`adaptive-comm`은 첫 턴 발동형이 아닌 응답 중 전달 규칙(상시 규칙 주입 권장)이므로 `evals/trigger/queries.json`의 5-way 첫 턴 경쟁 풀에는 넣지 않는다.</sub>
 
 <sub>`*` 표시는 숨은 TS 오라클(`oracle.test.ts`, 5건) 보유 케이스. 스킬 본체(`skills/*/SKILL.md`)는 `.claude-plugin/plugin.json` 없이 플랫폼 중립 포맷을 유지하며 각 `case.yaml`의 `plugins:`가 직접 참조한다.</sub>
 

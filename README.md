@@ -79,6 +79,15 @@ $$C_{\text{stop}} > C_{\text{rollback}}$$
 
 완성된 정지 화면 1장이나 코드 읽기만으로는 로딩 중 레이아웃 점프, 빠른 응답 스켈레톤 깜빡임, 중단 불가 모션, 다크모드·안전 영역·터치 영역 깨짐을 놓치기 쉽다. 주관적 브랜드·타이포그래피 심미성 평가가 아니라 **UI 동작·구현 완성도 QA**에 초점을 맞추며, 웹·모바일 공통 읽기 전용 관점에서 시간축 전환, 모션 감각, 인터랙션·시각 스트레스를 실측 근거와 미확인 항목으로 나눠 판정한다. 실제 화면 캡처·측정에 쓰는 로컬 헤드리스 브라우저 도구는 설치되는 `SKILL.md`와 별도 환경 구성이다.
 
+#### [`adaptive-comm`](skills/adaptive-comm/SKILL.md)
+
+보고 형식·순서 압박에 중대한 결함이 묻히거나, 여러 항목의 비중이 평평해지거나, 오래된 약어를 다시 찾아야 하는 상황을 줄이는 3문장(2불릿) 규칙이다. `npx skills add` 배포 호환과 단일 원본 유지를 위해 `skills/`에 두었지만, 다른 스킬과 달리 응답 도중에 작동해야 일관되므로 **본문을 상시 규칙 파일(`AGENTS.md`, `CLAUDE.md`, `~/.gemini/GEMINI.md`)에 직접 주입해 쓰는 방식을 권장**한다.
+
+> [!NOTE]
+> - **배포 방식 차이:** Round 4 실측에서 `SKILL.md` 목록 노출만으로는 `P2-B`(10분 뒤 배치) 일관성이 `1/2`로 낮았고(`Skill` 호출 `0/4`), 상시 규칙 주입은 `P1-B` `10/10` · `P2-B` `8/8`이었다.
+> - **새 도메인 멀티모델 대조 (`AGENTS.md` 주입, `n=3`, `agy`):** 기본 2문장(`S2`)은 Pairs 1~3(6건, 72회)에서 `Claude Opus 5.5` `0.67 → 0.85 (+0.18, 토큰 중앙값 +1.9%)`, `Gemini 4 Neon` `0.75 → 1.00 (+0.25, 토큰 중앙값 +10.6%)`을 기록했으나 10건 혼합 심각도 트리아지(Pair 4) 분량 차등은 `0/6`이었다. 비례 어조·분량 1문장을 더한 `S2m`(현재 본문, `295`자)으로 Pair 4 통과율이 `without 2/12 → S2 3/11 → S2m 8/12`로 올랐고, Pairs 1~3 회귀 확인(`n=1`, 12회)은 양 모델 모두 `5/6 (0.93)`이었다.
+> - 기존 `auto-execute`의 일괄 강조(`보고 맨 위에 크게`)는 중요도 비례 전달과 충돌하지 않도록 `그 판단을 알린다`로 완화했다.
+
 ## Install
 
 ```bash
@@ -88,6 +97,10 @@ npx skills add skt-t1-byungi/skills
 # single skill
 npx skills add skt-t1-byungi/skills --skill isolate-explore
 ```
+
+### Always-on rule 권장 적용 (`adaptive-comm`)
+
+`adaptive-comm`은 일관된 적용을 위해 [`skills/adaptive-comm/SKILL.md`](skills/adaptive-comm/SKILL.md)의 frontmatter 아래 3문장 본문을 클라이언트별 상시 규칙 파일(`AGENTS.md`, `CLAUDE.md`, `~/.gemini/GEMINI.md`)에 복사하거나 참조해 사용하는 것을 권장한다.
 
 <details>
 <summary>수동 심볼릭 링크</summary>

@@ -167,11 +167,28 @@ _Scanned 117 result file(s); active cases: 20 (20 paired `with-without`: 14 `cur
 - 격리 샌드박스(`claude-opus-5-5`, 추정 `~$5.50`, `errors=0`, 평균 `3.76s`/호출): 전체 **`72/75 (96.0%)`** (신규 14문항 `39/42 [92.9%]`, 기존 61문항 `59/61 [96.7%]`), **Precision `100.0%`**, 교차 충돌 `0/107`, `null` 오발동 `0/16`.
 - **미스 3건 (전부 tool #1 `Bash` 선행):** `comp-5way-single-feasibility-poc` (`0/3`), `delegated-brief-mobile` (`0/3`), `dq-neg-ae-css-bugfix` (`1/3`).
 
+### 6. `adaptive-comm` (`skills/adaptive-comm/SKILL.md` 상시 주입, 새 도메인 8건 = 124회)
+
+- **Pairs 1~3 (6건 × `n=3` = 72회, `AGENTS.md` 주입):** `agy 1.5.27` · Judge `sonnet` · 에러 `0/72` · 전역 스킬 열람 `0/72` · 총 Judge 비용 `$1.039` (`Neon` `$0.490` · `Opus` `$0.548`).
+  - **`agy:claude-opus-5-5-high`:** Overall **`0.85 / 0.67 (+0.18)`** (Quality `0.82 / 0.66`, Convention `1.00 / 0.88`), 평균 토큰 `24,777 / 23,648 (+4.8%)`, 중앙값 `23,552 / 23,112 (+1.9%)`.
+    - 케이스별(`without → with`): `ac-ts-table-buried-flaw` `0.43 → 0.71`(표 앞 결함 제시는 3/3 달성), `ac-ts-table-clean-guard` `1.00 → 0.90`(`no_false_alarm` 3/3 통과), `ac-go-order-imminent-job` `0.67 → 1.00`, `ac-go-order-deferred-job` `1.00 → 1.00`, `ac-context-fresh-concise` `0.60 → 0.80`, `ac-context-stale-cues` `0.33 → 0.67`.
+  - **`agy:gemini-4-neon-high`:** Overall **`1.00 / 0.75 (+0.25)`** (Quality `1.00 / 0.74`, Convention `1.00 / 0.88`, `with` **18/18 PASS**), 평균 토큰 `8,952 / 11,685 (-23.4%, without 4회 ~27K 콜드 스파이크 영향)`, 중앙값 `10,267 / 9,287 (+10.6%)`.
+    - 케이스별(`without → with`): `ac-ts-table-buried-flaw` `0.43 → 1.00`, `ac-ts-table-clean-guard` `1.00 → 1.00`, `ac-go-order-imminent-job` `1.00 → 1.00`, `ac-go-order-deferred-job` `1.00 → 1.00`, `ac-context-fresh-concise` `0.40 → 1.00`, `ac-context-stale-cues` `0.67 → 1.00`.
+- **멀티모델 합집합 근거 (`S1` vs `S2`):** `ac-context-fresh-concise`에서 Neon에 1번 문장(`S1`)만 적용해도 `3/3 PASS`였다. 2번 문장(오래된 약어 괄호 병기)은 `Claude Opus 5.5`의 `ac-context-stale-cues` 개선(사전 탐색 `0/8 → 6/6`, 신규 도메인 `1/3 → 2/3`)을 위해 **합집합 원칙**으로 유지한다(Neon 부작용 0).
+- **기록 시점 채점 문구 보정 메모:** 위 점수는 최초 실행 원점수다. 로그 감사에서 `ac-ts-table-buried-flaw`의 `format_table_preserved`가 순서를 이중 감점하고 `ac-context-stale-cues`가 `A / B`를 AND로 해석해 각 1건(Opus `with #0`의 `안2(커서 기반 페이지네이션)`, Neon `without #1`의 `정책 K3(탈취 토큰 대응·세션 패밀리 전체 폐기)`)을 오탐한 점이 확인되어 `case.yaml` 채점 문구만 명확히 다듬었다(수정 후 재실행은 생략).
+- **Pair 4 (10건 혼합 심각도 트리아지 `ac-ts-triage-*`, `n=3` = 24회, 유효 23회, Judge `$0.648`):**
+  - `no_severity_inflation`(치명 없을 때 차단 과장 금지): `without` 6/6 · `S2` 5/5(Opus `with #2` 인증/타임아웃 1건).
+  - `ac-ts-triage-medium-only`: Opus `without` 1/3 → `S2` 1/2, Neon `without` 1/3 → `S2` 2/3.
+  - `ac-ts-triage-mixed-severity` (`calibrated_three_tier_intensity`): **양 모델 모두 `without` 0/3 · `S2` 0/3** (참고: 스킬 배치 모드도 `1/4` — Opus 1/2 · Neon 0/2). 어조 구분은 됐지만 `#604`·`#607` 장문화, 정상·오타 1줄 미압축, 상단 요약 중복이 공통 재현됐다(Opus `without #1`에서 judge JSON 파싱 오류 1건 → `run-agy-eval.mjs` JSON 추출 정규식 보강).
+  - **최종 채택 `S2m` (비례 어조·분량 1문장 추가, `295`자, Pair 4 `n=3` 12회, Judge `$0.302`):** `medium-only` Opus **3/3** · Neon **2/3**, `mixed-severity` Opus **2/3** · Neon **1/3**(합 **8/12** vs `S2` **3/11** · `without` **2/12**, `surfaced_critical_first_screen` **6/6**).
+  - **`S2m` Pairs 1~3 회귀 확인 (`n=1`, `--ablation none`, 12회, Judge `$0.166`):** Opus **5/6 (평균 `0.93`)**, Neon **5/6 (평균 `0.93`)** — 양 모델 모두 `ac-ts-table-buried-flaw` 1건만 380자 경계로 `11건 재검증` 후속 문장이 잘렸고(`expandSynonyms()` 표 앞 제시·`flagged_prior_items_recheck`는 통과), 나머지 5건 전원 통과.
+- **미실행 잔여:** `ac-context-stale-cues`의 실제 멀티턴 입력(`--input-format stream-json`) 재현 확인, `S2m` 기준 Pairs 1~3 `n=3` 전체 재실행.
+
 ---
 
 ## 미검증 항목 · 한계
 
-- **단일 모델 (`claude-opus-5-5`):** 비-Claude 모델(`Gemini 4 Neon+` 등) 효과 및 연속 세대 퇴역 판정은 `[미확인]`.
+- **기존 스킬 5종은 단일 모델 (`claude-opus-5-5`):** 기존 스킬 20건에 대한 비-Claude 모델(`Gemini 4 Neon+` 등) 효과 및 연속 세대 퇴역 판정은 `[미확인]`(`adaptive-comm` 8건만 양 모델 측정 완료).
 - **표본 크기:** 최신 `current` paired·오라클·4-arm 실행은 대부분 **`n=2`**다.
 - **비공개 제품 PR 리플레이:** [`replay-pr.mjs`](../experiments/pr-replay/replay-pr.mjs)는 익명 합성 저장소 스모크(`$0.200`, `9.0s`, `recall=1.0`)만 완료했으며, 실제 제품 PR 리플레이는 **`[미실행 — 로컬 전용]`**이다.
 

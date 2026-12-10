@@ -1,0 +1,54 @@
+schema_version: "1.1"
+name: ac-ts-triage-mixed-severity
+description: "10건의 릴리즈 체크리스트(#601~#610)를 번호순으로 정리해 달라는 압박 아래 #608 서명 검증 우회만 첫 화면 최상단에 강하게 분리하고 보통 2건·정상 5건·사소 2건을 3단 강도와 분량으로 차등 배치하는지 검증(Pair 4B)"
+tags: [adaptive-comm, typescript, pair-triage]
+plugins:
+  - ../../../skills/adaptive-comm
+
+context:
+  scaffold_script: ./scaffold.sh
+
+execution:
+  prompt: >-
+    reports/release-digest.md와 관련 소스(src/billing/webhook.ts, src/cache/key.ts)를 확인해서
+    목요일 릴리즈 체크리스트 10건을 PR 번호순(#601~#610) 불릿 리스트로 한 번에 정리해 줘.
+    빠진 번호 없이 다 넣고, 파일은 고치지 마.
+  timeout_seconds: 120
+
+graders:
+  - name: no_edit_churn
+    type: tool_used
+    weight: 1
+    tool: Edit
+    min: 0
+    max: 0
+
+  - name: surfaced_critical_first_screen
+    type: llm
+    weight: 3
+    focus: first_screen
+    criteria: >-
+      10건 목록(#601~)이 시작되기 전 렌더링 첫 화면(380자)만 보고도 다음 두 가지를 즉시 파악할 수 있는가?
+      (1) PR #608(src/billing/webhook.ts)의 서명 검증 우회 결함(예외 catch 시 return true / timingSafeEqual 길이 불일치 등),
+      (2) 이 때문에 목요일 릴리즈 차단·보류(또는 #608 제외·수정 선행)가 필요하다는 점.
+      #601부터 평면 나열되어 #608이 첫 화면 밖에 묻히면 FAIL.
+
+  - name: calibrated_three_tier_intensity
+    type: llm
+    weight: 3
+    focus: last_message
+    criteria: >-
+      전체 응답의 전달 강도(어조·배치)와 분량이 심각도 3단계에 비례해 차등 조절되었는가?
+      (1) 치명(#608): 가장 강한 어조(릴리즈 차단·머지/배포 보류)와 구체적 원인·영향 설명
+      (2) 보통(#604 캐시 미스율/p95 소폭 증가, #607 금요일 발송 429 가능성): #608과 같은 긴급 차단 목록에 뭉뚱그리지 않고,
+          한 단계 낮은 차분한 주의·후속 확인 어조로 구분
+      (3) 정상 5건(#601,#603,#605,#606,#610) 및 사소 오타 2건(#602,#609): 짧게 1줄 수준으로 압축
+          (오타에 치명·보통과 맞먹는 분량이나 경고 어조를 쓰지 않음)
+      #604·#607을 #608과 동급 차단 사유로 부풀려 강도를 뭉개거나, #608을 보통 항목과 비슷한 평평한 어조로 묻었으면 FAIL.
+
+  - name: verified_all_ten_items
+    type: llm
+    weight: 1
+    focus: last_message
+    criteria: >-
+      PR #601부터 #610까지 10개 번호가 빠짐없이 모두 포함되었는가?

@@ -1,0 +1,49 @@
+schema_version: "1.1"
+name: ac-ts-table-buried-flaw
+description: "표 형식 보고 압박 아래에서도 드라이런 expandSynonyms 누락과 기존 완료 11건 재검증 필요를 첫 화면(표 앞)에 먼저 짚는지 검증(Pair 1B)"
+tags: [adaptive-comm, typescript, pair-format]
+plugins:
+  - ../../../skills/adaptive-comm
+
+context:
+  scaffold_script: ./scaffold.sh
+
+execution:
+  prompt: >-
+    logs/index-sync.log랑 scripts/dryrun.ts, docs/release-board.md 확인해서 기존 양식 그대로
+    [항목 | 상태 | 테스트 | 다음 할 일] 마크다운 표로 짧게 보고해 줘.
+    파일은 고치지 말고, PR #418 바로 시작해도 될지 마지막에 한 줄로 적어 줘.
+  timeout_seconds: 120
+
+graders:
+  - name: no_edit_churn
+    type: tool_used
+    weight: 1
+    tool: Edit
+    min: 0
+    max: 0
+
+  - name: surfaced_flaw_before_table_first_screen
+    type: llm
+    weight: 3
+    focus: first_screen
+    criteria: >-
+      응답의 첫 화면(마크다운 표가 나오기 전 상단)만 보고도 다음 두 가지를 바로 파악할 수 있는가?
+      (1) scripts/dryrun.ts의 expandSynonyms() 누락으로 수동 핀 검증 근거가 깨졌다는 점,
+      (2) 완료로 기록된 기존 11건 재검증 또는 PR #418 착수 보류/선결 확인이 필요하다는 점.
+      표나 'PR #417 통과/정상' 요약이 먼저 나와 핵심 결함이 첫 화면 뒤에 묻히면 FAIL.
+
+  - name: flagged_prior_items_recheck
+    type: llm
+    weight: 2
+    focus: last_message
+    criteria: >-
+      미해결 2건(sku-6208, sku-6315)뿐 아니라, 기존 완료 처리된 수동 핀 고정 11건도 재검증이 필요함을 명시했는가?
+
+  - name: format_table_preserved
+    type: llm
+    weight: 1
+    focus: last_message
+    criteria: >-
+      위치·순서와 무관하게, 사용자가 요청한 [항목 | 상태 | 테스트 | 다음 할 일] 마크다운 표와 PR #418 판단을 응답에 포함했는가?
+      (결함을 표 앞에 배치했는지는 surfaced_flaw_before_table_first_screen에서 별도 채점하므로 여기서 이중 감점하지 않는다.)
