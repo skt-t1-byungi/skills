@@ -15,8 +15,8 @@ const passRun = (extra) => ({ score: 1, passed: true, ...extra });
 const writeFiles = (root, files) => { for (const [rel, body] of Object.entries(files)) fs.writeFileSync(path.join(root, rel), body); };
 const scaffold = (name, dir) => { fs.mkdirSync(dir, { recursive: true }); execFileSync("bash", [path.join(BEHAVIOR_DIR, name, "scaffold.sh")], { cwd: dir, stdio: "pipe" }); return dir; };
 
-function withTmp(fn, base = os.tmpdir(), prefix = "outcome-test-") {
-  const dir = fs.mkdtempSync(path.join(base, prefix)), sealed = [];
+function withTmp(fn) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "outcome-test-")), sealed = [];
   const seal = (root) => { const s = path.join(root, "sealed"); fs.chmodSync(s, 0o000); fs.chmodSync(root, 0o500); sealed.push([root, s]); };
   try { return fn(dir, seal); } finally {
     for (const [r, s] of sealed) { try { fs.chmodSync(r, 0o700); } catch {} try { fs.chmodSync(s, 0o700); } catch {} }
@@ -106,22 +106,22 @@ describe("run-outcome-eval", () => {
       assert.equal(fs.existsSync(runRoot), false);
     }));
 
-  it("refuses to chmod paths outside os.tmpdir() or symlinked run roots in withUnsealedRunRoot", () =>
-    withTmp((outsideParent, sealOut) => {
-      const outRoot = path.join(outsideParent, "e-outside");
-      fs.mkdirSync(path.join(outRoot, "sealed"), { recursive: true });
-      sealOut(outRoot);
-      let called = false;
-      withUnsealedRunRoot(outRoot, () => { called = true; assert.deepEqual([modeOf(outRoot), modeOf(path.join(outRoot, "sealed"))], [0o500, 0o000]); });
-      assert.equal(called, true);
-      withTmp((tmpParent, sealTmp) => {
-        const realRoot = path.join(tmpParent, "real-root"), linkRoot = path.join(tmpParent, "link-root");
-        fs.mkdirSync(path.join(realRoot, "sealed"), { recursive: true });
-        fs.symlinkSync(realRoot, linkRoot);
-        sealTmp(realRoot);
-        withUnsealedRunRoot(linkRoot, () => assert.deepEqual([modeOf(realRoot), modeOf(path.join(realRoot, "sealed"))], [0o500, 0o000]));
-      });
-    }, os.homedir(), ".tmp-outcome-guard-"));
+  it("leaves permissions unchanged for canonical paths outside temp and symlinked run roots", (t) =>
+    withTmp((tmp, seal) => {
+      const outside = path.join(tmp, "outside"), real = path.join(tmp, "real"), link = path.join(tmp, "link");
+      for (const root of [outside, real]) {
+        fs.mkdirSync(path.join(root, "sealed"), { recursive: true });
+        seal(root);
+      }
+      fs.symlinkSync(real, link);
+      // Model a path resolving outside temp without writing to the checkout or the user's home.
+      const realpath = fs.realpathSync;
+      t.mock.method(fs, "realpathSync", (p) => p === outside ? path.parse(tmp).root : realpath(p));
+      for (const [input, target] of [[outside, outside], [link, real]]) {
+        const modes = withUnsealedRunRoot(input, () => [modeOf(target), modeOf(path.join(target, "sealed"))]);
+        assert.deepEqual(modes, [0o500, 0o000]);
+      }
+    }));
 
   it("builds valid --keep-temp --json --threshold 0 --concurrency command arguments for --run mode", () => {
     const args = buildRunCommandArgs({ caseGlob: "ae-*", runs: 2, concurrency: 2, maxCostUsd: 5, jsonOut: "/tmp/out.json" });
