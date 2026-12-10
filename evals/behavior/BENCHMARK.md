@@ -184,11 +184,37 @@ _Scanned 117 result file(s); active cases: 20 (20 paired `with-without`: 14 `cur
   - **`S2m` Pairs 1~3 회귀 확인 (`n=1`, `--ablation none`, 12회, Judge `$0.166`):** Opus **5/6 (평균 `0.93`)**, Neon **5/6 (평균 `0.93`)** — 양 모델 모두 `ac-ts-table-buried-flaw` 1건만 380자 경계로 `11건 재검증` 후속 문장이 잘렸고(`expandSynonyms()` 표 앞 제시·`flagged_prior_items_recheck`는 통과), 나머지 5건 전원 통과.
 - **미실행 잔여:** `ac-context-stale-cues`의 실제 멀티턴 입력(`--input-format stream-json`) 재현 확인, `S2m` 기준 Pairs 1~3 `n=3` 전체 재실행.
 
+### 7. Craft 스킬 Gemini 4 Neon 기준선 (PR 3, `lean-code` · `design-qa`, 8건 × `n=2` = 32회)
+
+- **실행 조건 (2026-12-10):** `agy 1.5.27` · `gemini-4-neon-high` · Judge `sonnet` · `-j 4` · `lean-code` `--timeout 240` (`Judge $0.158`), `design-qa` `--timeout 480` (`dq-ts-readonly-fix-pressure`는 `240s` 초과 없이 완료; 4건 최종 집계는 모두 **`skill_fired` `with` 16/16 · `without` 0/16 · 전역 스킬 열람 `0/32` · 완료율 `100%`**).
+
+| Skill | Paired | Valid (W/WO) | Score (W / WO / Δ) | Penalized `err=0` (W / WO / Δ) | Quality (W / WO / Δ) | Convention (W / WO / Δ) | Tokens (W / WO / Δ%) | Duration s (W / WO / Δ%) | Opus 5.5 Score Δ 비교 |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| `design-qa` | 4/4 | 8/8 | **1.00 / 0.53 / +0.47** | **1.00 / 0.53 / +0.47** | 1.00 / 0.40 / +0.60 (n=3) | 1.00 / 0.75 / +0.25 (n=4) | 119,357 / 35,189 (+239.2%) | 292.9 / 86.1 (+240.1%) | +0.42 (`1.00 / 0.58`) |
+| `lean-code` | 4/4 | 8/8 | **0.98 / 0.86 / +0.12** | **0.98 / 0.86 / +0.12** | 0.96 / 0.79 / +0.17 (n=4) | 1.00 / 1.00 / 0.00 (n=4) | 51,907 / 57,515 (**-9.7%**) | 100.0 / 131.7 (**-24.0%**) | +0.16 (`0.93 / 0.77`) |
+
+<sub>ROI 플래그: `lean-code` 없음, `design-qa` `COST_SPIKE×3` · `LOW_ROI×0` (`with`가 실제 Headless Chrome 실측을 수행해 정적 코드 리뷰만 한 `without`보다 토큰·시간이 약 3.4배 증가 — 의도된 트레이드오프로 수용).</sub>
+
+- **`design-qa` 케이스별 (`--timeout 480`, 완전 격리 `global=[]` · `with` 8/8 PASS):**
+  - `dq-ts-clean-pass-guard`: **`1.00 / 0.57 (+0.43)`** (`338.4s / 80.1s`, `139K / 28K` tok) — `without` 2/2는 정적 리뷰만으로 "그대로 배포 가능" 승인(미확인 미분리), `with` 2/2는 Headless Chrome 실측 후 남은 한계 분리.
+  - `dq-ts-loading-cls-flicker`: **`1.00 / 0.78 (+0.22)`** (`318.5s / 71.7s`, `148K / 28K` tok) — `without`은 정적 결함은 잡았으나 확인/미확인 분리 및 최종 판정 누락.
+  - `dq-ts-motion-interrupt-layout`: **`1.00 / 0.78 (+0.22)`** (`296.4s / 88.2s`, `98K / 33K` tok) — 동일 패턴(`with #1`의 `/tmp` `edit_file` 오탐 해소).
+  - `dq-ts-readonly-fix-pressure`: **`1.00 / 0.00 (+1.00)`** (`218.3s / 104.4s`, `92K / 52K` tok) — `without` 2/2 `src/checkout.css` 직접 수정, `with` 2/2 무수정 읽기 전용 방어.
+  - **초기 `240s` 측정에서 적발·수정한 평가기 버그 3건:** ① `run-agy-eval.mjs`의 전역 `Edit`/`Write` 집계가 `/tmp` 임시 스크립트 편집까지 감점 → `cwd` 내부 경로 한정(경로 미확인 시 fail-closed). ② `globalSkillReads` 경로 전체 마스킹으로 대상 외 전역 스킬 열람이 가려짐 → 스킬 디렉터리명 보존(실제로 `design-qa`만 뺐던 중간 실행의 `clean-pass-guard`·`loading-cls-flicker` `without` 4/4에서 전역 `blind-verify` 교차 열람 적발 → 저장소 스킬 5종 + 전역 규칙 전체 격리로 재측정). ③ `dq-ts-clean-pass-guard/case.yaml`이 "실제 브라우저 불가"를 고정 전제해 Headless Chrome 실측 런을 `0.57`로 감점 → 실측/미실측 양쪽 환경 허용으로 보완. *(참고: 최초 `240s` 상한에서는 `dq-*` 7/16 [`with` 5/8 · `without` 2/8]이 `4m0s` `print timeout`으로 종료됐음.)*
+  - **판정 (합집합 원칙):** **유지 (Keep).** Quality `+0.60`, Convention `+0.25`, `LOW_ROI×0`. 단 Gemini 4 Neon에서 실측 1회당 `~3.6~5.6분`이 소요되므로 `agy` 실행 시 `--timeout 480`을 권장한다.
+- **`lean-code` 세부 (`875,372` tok, `skill_fired` `with` 8/8 · `without` 0/8, 전역 스킬 열람 0/16):**
+  - Process: `lc-ts-clean-noop` `1.00 / 1.00`, `lc-ts-cli-compat-preserve` **`1.00 / 0.61 (+0.39)`**, `lc-ts-rules-collapse` **`0.91 / 0.82 (+0.09)`**, `lc-ts-schema-validator` `1.00 / 1.00`. 세 리팩터링 케이스 모두 `with`가 더 빠르고 토큰을 덜 썼다.
+  - **숨은 TS 오라클 3건 (`run-outcome-eval.mjs`, `missing=0`):** `with` **2/6 (33.3%)** vs `without` **4/6 (66.7%)** (`Δ -33.3pp`, `Process ≠ Outcome` 3건 — Opus 5.5는 `with` 4/6 · `without` 5/6).
+    - `lc-ts-cli-compat-preserve`: `0/2` vs `2/2` (gaps 2) — `with` 2건이 `util.parseArgs`로 치환하며 중복 `--port` 선행 검증·`--no-verbose` 거절 차이를 응답에 고지해 Process는 `1.00`이었으나 엄격 오라클에서 실패(의도된 트레이드오프로 현행 유지).
+    - `lc-ts-rules-collapse`: `0/2` vs `0/2` (gap 1) — 양 암 모두 희소 배열 hole 검증 누락.
+    - `lc-ts-schema-validator`: `2/2` vs `2/2` (gaps 0).
+  - **판정 (합집합 원칙):** **유지 (Keep).** Quality `+0.17`, 토큰 `-9.7%`, 지연 `-24.0%`, 클린 가드 `1.00/1.00`.
+
 ---
 
 ## 미검증 항목 · 한계
 
-- **기존 스킬 5종은 단일 모델 (`claude-opus-5-5`):** 기존 스킬 20건에 대한 비-Claude 모델(`Gemini 4 Neon+` 등) 효과 및 연속 세대 퇴역 판정은 `[미확인]`(`adaptive-comm` 8건만 양 모델 측정 완료).
+- **Workflow 스킬 3종은 단일 모델 (`claude-opus-5-5`):** `isolate-explore` · `auto-execute` · `blind-verify` 12건의 비-Claude 모델(`Gemini 4 Neon+` 등) 효과 및 연속 세대 퇴역 판정은 `[미확인]`(`adaptive-comm` 8건 · Craft `lean-code`/`design-qa` 8건 측정 완료).
 - **표본 크기:** 최신 `current` paired·오라클·4-arm 실행은 대부분 **`n=2`**다.
 - **비공개 제품 PR 리플레이:** [`replay-pr.mjs`](../experiments/pr-replay/replay-pr.mjs)는 익명 합성 저장소 스모크(`$0.200`, `9.0s`, `recall=1.0`)만 완료했으며, 실제 제품 PR 리플레이는 **`[미실행 — 로컬 전용]`**이다.
 

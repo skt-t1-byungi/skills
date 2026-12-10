@@ -76,6 +76,20 @@ describe("run-agy-eval", () => {
     assert.equal(quotaErr.ok, false);
     assert.equal(quotaErr.errorKind, "quota_exceeded");
     assert.equal(quotaErr.isQuotaError, true);
+
+    // Out-of-workspace (/tmp) Edit/Write calls stay in rawTools but are excluded from toolCounts; missing path fails closed.
+    const repoCwd = makeTempDir(t, "agy-cwd-");
+    const outsideFile = path.join(os.tmpdir(), "agy-outside-probe.mjs");
+    const insideFile = path.join(repoCwd, "src/new.ts");
+    const scoped = parseAgyStream([
+      JSON.stringify({ event: "step_update", step_update: { step_index: 1, state: "DONE", step_type: "tool", tool_name: "write_file", tool_info: { parameters: { Path: outsideFile } } } }),
+      JSON.stringify({ event: "step_update", step_update: { step_index: 2, state: "DONE", step_type: "tool", tool_name: "edit_file", tool_info: { parameters: { Path: outsideFile } } } }),
+      JSON.stringify({ event: "step_update", step_update: { step_index: 3, state: "DONE", step_type: "tool", tool_name: "edit_file", tool_info: { parameters: { Path: insideFile } } } }),
+      JSON.stringify({ event: "step_update", step_update: { step_index: 4, state: "DONE", step_type: "tool", tool_name: "edit_file" } }),
+      JSON.stringify({ event: "result", result: { status: "SUCCESS", response: "ok" } }),
+    ].join("\n"), { exitCode: 0, cwd: repoCwd });
+    assert.deepEqual(scoped.toolCounts, { Edit: 2 });
+    assert.deepEqual(scoped.rawTools, { write_file: 1, edit_file: 3 });
   });
 
   it("detects global skill conflicts under .agents/skills and .gemini/config/skills only", (t) => {
