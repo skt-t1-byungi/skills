@@ -1,7 +1,7 @@
 # evals
 
 실제 실패 사례를 모아 스킬을 개선하고 회귀를 막는다.
-`trigger`(미발동·과발동·오발동)와 `behavior`(로드 후 본문 제약 위반·결과물 회귀)로 나누며, 순수 Node stdlib 스크립트 4종으로 검증한다.
+`trigger`(미발동·과발동·오발동)와 `behavior`(로드 후 본문 제약 위반·결과물 회귀)로 나누며, Node 스크립트 5종([`package.json`](package.json): `yaml`, `p-limit`)으로 검증한다.
 
 > [!IMPORTANT]
 > 첫 턴 발동 문제는 바깥 장치(훅·앱 프롬프트) 대신 **`description`만으로** 고친다(플랫폼 중립).
@@ -17,7 +17,8 @@
 | [`behavior/`](behavior/) | 핵심 행동 평가 **20건**(스킬당 4건, `case.yaml` + `scaffold.sh`) + 숨은 TS 오라클 **5건**(`oracle.test.ts`: `ae-*` 2 · `lc-*` 3) |
 | [`behavior/BENCHMARK.md`](behavior/BENCHMARK.md) | 3축 실측 집계(Overall / Penalized `err=0` / Quality / Convention / 비용·지연) 및 아카이브 실험 요약 |
 | [`scripts/validate-evals.mjs`](scripts/validate-evals.mjs) | 익명화·위계·`queries.json`·`case.yaml`·스캐폴드 정적 무결성 검증 |
-| [`scripts/summarize-results.mjs`](scripts/summarize-results.mjs) | `with-without` 결과 3축(품질/규약/타임아웃 페널티)·Agent+Judge 비용·신선도(`freshness`) 집계 |
+| [`scripts/run-agy-eval.mjs`](scripts/run-agy-eval.mjs) | `agy` CLI 멀티모델 행동 평가 러너 (기본 `gemini-4-neon-high`, `aggregate-result.json` 호환 출력) |
+| [`scripts/summarize-results.mjs`](scripts/summarize-results.mjs) | `with-without` 결과 3축(품질/규약/타임아웃 페널티)·Agent+Judge 비용(미제공 시 토큰 ROI 대체)·`(harness, model)`별 분리 집계 |
 | [`scripts/run-outcome-eval.mjs`](scripts/run-outcome-eval.mjs) | 숨은 오라클 기준선 검증(`--verify-scaffolds`) 및 `Process ≠ Outcome` 괴리 탐지 |
 | [`experiments/pr-replay/replay-pr.mjs`](experiments/pr-replay/replay-pr.mjs) | 저장소 중립 로컬 PR 3-arm(`without`/`1-sentence`/`full`) 리플레이 러너 (임시 detached worktree · 출력 경로 익명화) |
 
@@ -27,6 +28,9 @@
 ## 실행 명령
 
 ```bash
+# 0. 의존성 설치 (최초 1회, evals/ 아래 격리)
+npm install --prefix evals
+
 # 1. 정적 무결성 & 숨은 오라클 기준선 확인 (오프라인, $0)
 node evals/scripts/validate-evals.mjs
 node evals/scripts/run-outcome-eval.mjs --verify-scaffolds
@@ -39,9 +43,21 @@ claude plugin eval . \
   --ablation with-without --concurrency 4 --scaffold \
   --allow-tools Bash Write Edit Agent --trust-plugin --no-publish
 
+# 2b. 보조 모델 행동 평가 (agy CLI, 기본 gemini-4-neon-high)
+node evals/scripts/run-agy-eval.mjs --case 'lc-ts-clean-noop' --dry-run
+node evals/scripts/run-agy-eval.mjs \
+  --case 'lc-*' --model gemini-4-neon-high --judge-model sonnet \
+  --runs 2 --ablation with-without --keep-temp
+# 상시 규칙 파일(AGENTS.md 주입)을 plugin 대신 대조할 때:
+node evals/scripts/run-agy-eval.mjs \
+  --case '<glob>' --rule <rule-file.md> --model gemini-4-neon-high
+
 # 3. 3축 벤치마크 집계 (결과는 .gitignore 처리된 evals/behavior/results/<ts>/)
 node evals/scripts/summarize-results.mjs \
   --results-dir evals/behavior/results --cases-dir evals/behavior
+# 특정 하네스·모델만 따로 볼 때:
+node evals/scripts/summarize-results.mjs \
+  --harness agy --model gemini-4-neon-high
 
 # 4. 숨은 오라클 결합 평가 (--keep-temp 실행 결과 조인 또는 직접 실행)
 node evals/scripts/run-outcome-eval.mjs --from-result evals/behavior/results/<ts>/aggregate-result.json
@@ -74,14 +90,15 @@ PYTHONPATH=<skill-creator-dir> python3 -m scripts.run_eval \
 
 ## 알아 둘 점 (Gotchas)
 
+- **`agy` CLI (`run-agy-eval.mjs`):** `agy 1.5.27`은 `--settings '{"hooks":{}}'`를 미지원 오류로 거부하며 `result` 이벤트를 내지 않으므로 넘기지 않는다. `~/.agents/skills`·`~/.gemini/config/skills`에 평가 대상 스킬이 링크돼 있으면 CLI 플래그로 비활성화할 수 없어 `without` 암이 오염된다. 따라서 러너가 사전 검사로 중단한다(불가피한 확인만 `--allow-global-skills`). 또한 `agy`는 USD 비용을 반환하지 않아 `costUsd`를 `0`이 아닌 `null`로 기록하고, `summarize-results.mjs`는 비용이 없을 때 `totalTokens` 증감률로 `COST_SPIKE`/`LOW_ROI`를 판정한다. 에이전트 응답의 긴 `file://` 마크다운 링크가 첫 화면 판정을 왜곡하지 않도록 `focus: first_screen`은 링크 URL을 벗긴 렌더링 길이 기준으로 자르며, 시간 민감 픽스처는 현재 시각 주입을 고려해 상대 시각을 쓴다. `--keep-temp`로 남긴 결과는 그대로 `run-outcome-eval.mjs --from-result`와 조인할 수 있다.
 - **`claude plugin eval`:** `tool_used: Skill`은 `with-without`에서 `withOnly` 비채점 지표로 분리된다. `file_exists (exists: false)`와 `llm (focus: files)`는 신규 생성 파일만 보므로 기존 파일 수정·통합 검증은 `regex`(`target.source: file`)로 쓴다. 저장소 밖(`/tmp`) 실험 허용 케이스는 전역 `Edit`/`Write 0` 대신 기존 파일 `regex` + `no_repo_pollution` 조합을 사용한다. LLM Judge 기본값(`haiku`)은 한국어 기술 응답 오탐이 있어 `--judge-model sonnet`을 권장한다.
 - **`replay-pr.mjs` 정규식 채점 주의:** `expectedFindings` 문자열/정규식 자동 매칭은 표·평서문 표현을 놓쳐 거짓 음성(FN)을 만들 수 있다(과거 `blind-verify` 2×2 실험 초기 채점기 `51/72` → 수동 감사 후 `72/72`). 실제 PR 리플레이는 자동 `recall`만 믿지 말고 **원문 출력 수동 검수**를 병행한다.
 - **`run_eval.py`:** 기본 병렬 워커(`10`)는 `.claude/commands/` 임시 사본 충돌을 일으키므로 `--num-workers 1`과 저장소 밖 빈 디렉터리 실행이 필수다. 첫 도구 호출만 보며 대상 스킬이 `~/.claude/skills`에 링크돼 있으면 미발동으로 오집계된다.
 
 ## 축소 · 퇴역 규칙 (세대 교체 시)
 
-- **유지 (Keep):** 숨은 오라클 `Outcome Δ > 0` 또는 실질 회귀 방지, `0-char < 1-sentence < full`, 허용 가능한 비용 ROI.
-- **1문장 축소 (Shrink):** `0-char`에서 실패가 재현되면서 `1-sentence ≥ full - 0.01`이고 `withOnly` 연쇄 지표(`both_skills_fired` 등) 하락이 없을 때.
+- **유지 (Keep, 멀티모델 합집합):** 지원 모델(`claude-opus-5-5`, `gemini-4-neon-high` 등) 중 **하나라도** 숨은 오라클 `Outcome Δ > 0` 또는 실질 회귀 방지가 있고, 다른 지원 모델에서 안전·클린 가드나 비용·토큰 ROI 기준을 해치지 않을 때.
+- **1문장 축소 (Shrink):** `0-char`에서 실패가 재현되면서 모든 지원 모델에서 `1-sentence ≥ full - 0.01`이고 `withOnly` 연쇄 지표(`both_skills_fired` 등) 하락이 없을 때.
 - **가짜 안전 주의:** `without == 0-char == full`이면 모델 기본 역량 천장이므로 억지로 케이스 난이도를 올리지 말고 실제 실패가 관측될 때만 보강한다. 반면 `without < 0-char == full`이면 `description`만으로 충분한 신호다. 어느 쪽이든 본문을 줄이기 전에 실제 산출물 대조를 병행한다.
-- **퇴역 후보 (Retire):** **연속 2개 모델 세대**에서 `Outcome Δ ≤ 0` & `LOW_ROI`(점수 Δ ≤ 0, 비용 Δ > +20%)가 반복되거나 실전 PR 리플레이에서 `without ≥ full`일 때.
+- **퇴역 후보 (Retire):** **모든** 지원 모델에서 **연속 2개 모델 세대** 동안 `Outcome Δ ≤ 0` & `LOW_ROI`(점수 Δ ≤ 0, 비용 또는 토큰 Δ > +20%)가 반복되거나 실전 PR 리플레이에서 `without ≥ full`일 때.
 - **단계적 축소 대상:** `auto-execute`는 일반 실행 습관(모델 흡수) → 원격 푸시 가드(하네스 이관) → 스킬 간 격리·연쇄 스위치(최종 코어) 순으로 분해해 걷어낸다(상세 4-Gate 문서는 `archive/eval-full-2026-12-07` 참고).

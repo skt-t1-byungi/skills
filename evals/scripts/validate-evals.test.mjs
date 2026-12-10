@@ -104,10 +104,40 @@ describe("validate-evals", () => {
     assert.deepEqual(findAnonymizationLeaks("safe: eval@example.invalid and dev@example.com"), []);
     assert.equal(findAnonymizationLeaks("https://corp.atlassian.net/browse/ABC-1").length, 1);
 
-    const parsed = parseCaseYaml('name: x\nplugins:\n  - ../../../skills/lean-code\ngraders:\n  - name: g1\n    type: regex\n    pattern: "a"\n');
+    const parsed = parseCaseYaml([
+      "name: x",
+      "description: >-",
+      "  ignored top-level block",
+      "plugins:",
+      "  - ../../../skills/lean-code",
+      "execution:",
+      "  timeout_seconds: 120",
+      "  prompt: >-",
+      "    first line",
+      "    second line",
+      "",
+      "    second para",
+      "graders:",
+      "  - name: g1",
+      '    type: regex',
+      '    pattern: "a"',
+      "  - name: g2",
+      "    type: llm",
+      "    focus: first_screen",
+      "    criteria: |",
+      "      - item one",
+      "      - item two",
+      "",
+    ].join("\n"));
     assert.equal(parsed.name, "x");
     assert.deepEqual(parsed.plugins, ["../../../skills/lean-code"]);
-    assert.equal(parsed.graders.length, 1);
+    assert.deepEqual(parsed.execution, {
+      prompt: "first line second line\nsecond para",
+      timeoutSeconds: 120,
+    });
+    assert.equal(parsed.graders.length, 2);
+    assert.equal(parsed.graders[1].focus, "first_screen");
+    assert.equal(parsed.graders[1].criteria, "- item one\n- item two\n");
   });
 
   it("resolves default repo root from any cwd and rejects invalid --format with exit 1", () => {

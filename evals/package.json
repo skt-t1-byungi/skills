@@ -1,0 +1,13 @@
+{
+  "name": "skills-evals",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test scripts/*.test.mjs experiments/pr-replay/*.test.mjs",
+    "validate": "node scripts/validate-evals.mjs"
+  },
+  "dependencies": {
+    "p-limit": "^7.3.3",
+    "yaml": "^2.9.1"
+  }
+}
