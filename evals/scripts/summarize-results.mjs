@@ -79,21 +79,14 @@ export function computeArmMetrics(runs) {
   const list = Array.isArray(runs) ? runs : [];
   const valid = list.filter((r) => r && !r.error && isNum(r.score));
   const totalRuns = list.length, erroredRuns = totalRuns - valid.length;
-  if (!valid.length) {
-    return {
-      runs: 0, erroredRuns, totalRuns, completionRate: totalRuns ? 0 : null,
-      score: null, penalizedScore: totalRuns ? 0 : null, passRate: null, qualityScore: null, conventionScore: null,
-      costUsd: null, judgeCostUsd: null, totalCostUsd: null, totalTokens: null, durationSeconds: null, turns: null,
-    };
-  }
   const avg = (fn) => mean(valid.map(fn));
   const sumScore = valid.reduce((s, r) => s + r.score, 0);
   const costUsd = meanNonNull(valid.map((r) => r.costUsd));
   const judgeCostUsd = avg((r) => Number(r.judgeCostUsd ?? 0));
   const totalTokens = meanNonNull(valid.map((r) => r.usage?.totalTokens ?? r.usage?.total_tokens));
   return {
-    runs: valid.length, erroredRuns, totalRuns, completionRate: valid.length / totalRuns,
-    score: sumScore / valid.length, penalizedScore: sumScore / totalRuns, passRate: avg((r) => (r.passed ? 1 : 0)),
+    runs: valid.length, erroredRuns, totalRuns, completionRate: totalRuns ? valid.length / totalRuns : null,
+    score: valid.length ? sumScore / valid.length : null, penalizedScore: totalRuns ? sumScore / totalRuns : null, passRate: avg((r) => (r.passed ? 1 : 0)),
     qualityScore: meanNonNull(valid.map((r) => runAxisScore(r, "quality"))),
     conventionScore: meanNonNull(valid.map((r) => runAxisScore(r, "convention"))),
     costUsd, judgeCostUsd, totalCostUsd: isNum(costUsd) ? costUsd + judgeCostUsd : null, totalTokens,
@@ -160,28 +153,25 @@ export function loadResults(resultsDirs) {
 }
 
 function aggregateRollup(entries) {
-  const paired = entries.filter((c) => c.withWithout);
-  if (!paired.length) {
+  const paired = entries.map((c) => c.withWithout).filter(Boolean);
+  const bothNum = (k) => paired.filter((p) => isNum(p.with[k]) && isNum(p.without[k]));
+  const qPaired = bothNum("qualityScore"), cPaired = bothNum("conventionScore");
+  const avg = (side) => {
+    if (!paired.length) return null;
+    const arms = paired.map((p) => p[side]);
+    const sum = (k) => arms.reduce((s, arm) => s + arm[k], 0);
     return {
-      casesTotal: entries.length, casesWithWithout: 0, qualityCases: 0, conventionCases: 0,
-      withRuns: 0, withoutRuns: 0, withTotalRuns: 0, withoutTotalRuns: 0,
-      with: null, without: null, delta: null, costSpikeCases: 0, lowRoiCases: 0,
+      runs: sum("runs"), erroredRuns: sum("erroredRuns"), totalRuns: sum("totalRuns"),
+      ...Object.fromEntries(BASE_METRICS.map((k) => [k, meanNonNull(arms.map((arm) => arm[k]))])),
+      qualityScore: mean(qPaired.map((p) => p[side].qualityScore)),
+      conventionScore: mean(cPaired.map((p) => p[side].conventionScore)),
     };
-  }
-  const bothNum = (k) => paired.filter((c) => isNum(c.withWithout.with[k]) && isNum(c.withWithout.without[k]));
-  const [qPaired, cPaired] = [bothNum("qualityScore"), bothNum("conventionScore")];
-  const sum = (side, fn) => paired.reduce((s, c) => s + fn(c.withWithout[side]), 0);
-  const avg = (side) => ({
-    runs: sum(side, (x) => x.runs), erroredRuns: sum(side, (x) => x.erroredRuns ?? 0), totalRuns: sum(side, (x) => x.totalRuns ?? x.runs),
-    ...Object.fromEntries(BASE_METRICS.map((k) => [k, meanNonNull(paired.map((c) => c.withWithout[side][k]))])),
-    qualityScore: mean(qPaired.map((c) => c.withWithout[side].qualityScore)),
-    conventionScore: mean(cPaired.map((c) => c.withWithout[side].conventionScore)),
-  });
-  const [withAvg, withoutAvg] = [avg("with"), avg("without")];
-  const count = (flag) => paired.filter((c) => c.withWithout.delta.flags.includes(flag)).length;
+  };
+  const withAvg = avg("with"), withoutAvg = avg("without");
+  const count = (flag) => paired.filter((p) => p.delta.flags.includes(flag)).length;
   return {
     casesTotal: entries.length, casesWithWithout: paired.length, qualityCases: qPaired.length, conventionCases: cPaired.length,
-    withRuns: withAvg.runs, withoutRuns: withoutAvg.runs, withTotalRuns: withAvg.totalRuns, withoutTotalRuns: withoutAvg.totalRuns,
+    withRuns: withAvg?.runs ?? 0, withoutRuns: withoutAvg?.runs ?? 0, withTotalRuns: withAvg?.totalRuns ?? 0, withoutTotalRuns: withoutAvg?.totalRuns ?? 0,
     with: withAvg, without: withoutAvg, delta: computeDelta(withAvg, withoutAvg),
     costSpikeCases: count("COST_SPIKE"), lowRoiCases: count("LOW_ROI"),
   };

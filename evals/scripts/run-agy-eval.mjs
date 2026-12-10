@@ -3,7 +3,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { execFileSync, spawn } from "node:child_process";
+import { execFile, execFileSync } from "node:child_process";
 import { parseArgs } from "node:util";
 import pLimit from "p-limit";
 import { sanitizeText } from "./summarize-results.mjs";
@@ -122,7 +122,7 @@ export const diffWorkspace = (before, after) => ({
   deleted: [...before.keys()].filter((k) => !after.has(k)).sort(),
 });
 
-export function stageWorkspace({ caseDir, parsedCase, arm, rulePath = null, runRoot }) {
+export function stageWorkspace({ caseDir, parsedCase, arm, rulePath = null, runRoot, snapshot = true }) {
   const cwd = path.join(runRoot, "cwd");
   fs.mkdirSync(cwd, { recursive: true });
   if (parsedCase.scaffoldScript) execFileSync("bash", [path.resolve(caseDir, parsedCase.scaffoldScript)], { cwd, stdio: "pipe" });
@@ -138,11 +138,10 @@ export function stageWorkspace({ caseDir, parsedCase, arm, rulePath = null, runR
       fs.cpSync(src, path.join(cwd, ".agents/skills", path.basename(src)), { recursive: true });
     }
   }
-  return { cwd, before: snapshotWorkspace(cwd) };
+  return { cwd, before: snapshot ? snapshotWorkspace(cwd) : null };
 }
 
 export const buildAgyArgs = ({ prompt, model, timeoutSec = 150, sandbox = true }) => [
-  // Never pass --settings '{"hooks":{}}': agy 1.5.27 rejects unknown setting "hooks" without emitting a result event.
   "-p", prompt, "--model", model, "--output-format", "stream-json", "--disable-slash-commands",
   "--print-timeout", `${timeoutSec}s`, "--dangerously-skip-permissions",
   ...(sandbox ? ["--sandbox"] : []),
@@ -150,16 +149,12 @@ export const buildAgyArgs = ({ prompt, model, timeoutSec = 150, sandbox = true }
 
 const runCmd = (cmd, args, cwd) => new Promise((resolve) => {
   const started = Date.now();
-  const child = spawn(cmd, args, { cwd, stdio: ["ignore", "pipe", "pipe"] });
-  let stdout = "", stderr = "";
-  child.stdout.on("data", (d) => { stdout += d; });
-  child.stderr.on("data", (d) => { stderr += d; });
-  const done = (exitCode, err) => resolve({ exitCode, stdout, stderr: err ? err.message : stderr, durationSeconds: (Date.now() - started) / 1000 });
-  child.on("error", (err) => done(1, err));
-  child.on("close", (code) => done(code ?? 1));
+  execFile(cmd, args, { cwd, maxBuffer: Infinity }, (err, stdout, stderr) => {
+    const exitCode = err ? Number(err.code) || 1 : 0;
+    resolve({ exitCode, stdout, stderr: err?.syscall ? err.message : stderr, durationSeconds: (Date.now() - started) / 1000 });
+  }).stdin.end();
 });
 
-// Isolated transport boundary for swapping to the Antigravity Python SDK if multi-turn sessions require it.
 export async function runAgyAgent({ prompt, model, cwd, timeoutSec = 150, sandbox = true, tracePath = null }) {
   const res = await runCmd("agy", buildAgyArgs({ prompt, model, timeoutSec, sandbox }), cwd);
   if (tracePath) { fs.mkdirSync(path.dirname(tracePath), { recursive: true }); fs.writeFileSync(tracePath, res.stdout, "utf8"); }
@@ -237,41 +232,54 @@ export async function runSuite(opts) {
   if (rulePath && !fs.existsSync(rulePath)) throw new Error(`Rule file not found: ${opts.rule}`);
   const ruleFile = rulePath ? sanitizeText(path.relative(REPO_ROOT, rulePath)) : null;
 
-  const targetSkills = rulePath ? [] : [...new Set(cases.flatMap((c) => c.parsed.plugins.map((p) => path.basename(p))))];
+  const targetSkills = new Set(rulePath ? [] : cases.flatMap((c) => c.parsed.plugins.map((p) => path.basename(p))));
   const conflicts = opts.ablation === "with-without" && !rulePath ? findGlobalSkillConflicts(targetSkills) : [];
   if (conflicts.length && !opts.allowGlobalSkills && !opts.dryRun) {
     throw new Error(`Global skill conflict contaminates 'without' arm: ${conflicts.map((c) => `${c.skill} (${c.path})`).join(", ")}. Unlink them, run in a clean environment, or pass --allow-global-skills.`);
   }
 
   const arms = opts.ablation === "none" ? ["with"] : ["with", "without"];
-  const jobs = cases.flatMap((c) => arms.flatMap((arm) => Array.from({ length: opts.runs }, (_, runIndex) => ({ c, arm, runIndex }))));
+  const totalRuns = cases.length * arms.length * opts.runs;
   if (opts.dryRun) {
-    return { dryRun: true, harness: "agy", model: opts.model, ablation: opts.ablation, cases: cases.map((c) => c.name), totalRuns: jobs.length, conflicts, ruleFile };
+    return { dryRun: true, harness: "agy", model: opts.model, ablation: opts.ablation, cases: cases.map((c) => c.name), totalRuns, conflicts, ruleFile };
   }
 
-  const startedAt = new Date().toISOString(), t0 = Date.now(), targetSkillSet = new Set(targetSkills);
+  const startedAt = new Date().toISOString(), t0 = Date.now();
   const limit = pLimit(opts.concurrency);
   let abortReason = null, totalTokens = 0, totalJudgeCost = 0;
 
-  const flat = await Promise.all(jobs.map(({ c, arm, runIndex }, idx) => limit(async () => {
-    if (abortReason) return null;
+  let jobNumber = 0;
+  async function runArm(c, arm) {
+    const runs = await Promise.all(Array.from({ length: opts.runs }, (_, runIndex) => {
+      const number = ++jobNumber;
+      return limit(() => abortReason ? null : runCase(c, arm, runIndex, number));
+    }));
+    return [arm, runs.filter(Boolean)];
+  }
+  const results = await Promise.all(cases.map(async (c) => ({
+    name: c.name,
+    arms: Object.fromEntries(await Promise.all(arms.map((arm) => runArm(c, arm)))),
+  })));
+
+  async function runCase(c, arm, runIndex, number) {
     const runRoot = fs.mkdtempSync(path.join(os.tmpdir(), `agy-eval-${c.name}-${arm}-${runIndex}-`));
-    const tracePath = path.join(runRoot, "out", "trace.jsonl");
+    const tracePath = opts.keepTemp ? path.join(runRoot, "out", "trace.jsonl") : null;
     const runStarted = new Date().toISOString();
     try {
-      const staged = stageWorkspace({ caseDir: c.caseDir, parsedCase: c.parsed, arm, rulePath, runRoot });
+      const snapshot = !opts.noJudge && c.parsed.graders.some((g) => g.type === "llm" && g.focus === "files");
+      const staged = stageWorkspace({ caseDir: c.caseDir, parsedCase: c.parsed, arm, rulePath, runRoot, snapshot });
       const execRes = await runAgyAgent({ prompt: c.parsed.execution.prompt, model: opts.model, cwd: staged.cwd, timeoutSec: opts.timeout ?? c.parsed.execution.timeoutSeconds ?? 150, sandbox: opts.sandbox, tracePath });
       const runTokens = execRes.usage?.total_tokens ?? execRes.usage?.totalTokens ?? 0;
       totalTokens += runTokens;
       if (execRes.isQuotaError) abortReason ??= `quota_exceeded: ${execRes.error}`;
       else if (opts.maxTokens && totalTokens >= opts.maxTokens) abortReason ??= `max_tokens_reached: ${totalTokens} >= ${opts.maxTokens}`;
 
-      const changedFiles = diffWorkspace(staged.before, snapshotWorkspace(staged.cwd));
+      const changedFiles = staged.before && diffWorkspace(staged.before, snapshotWorkspace(staged.cwd));
       const globalSkillNames = execRes.globalSkillReads.map((p) => sanitizeText(path.basename(path.dirname(p))));
-      const contaminated = arm === "without" ? globalSkillNames.filter((s) => targetSkillSet.has(s)) : [];
+      const contaminated = arm === "without" ? globalSkillNames.filter((s) => targetSkills.has(s)) : [];
       const error = execRes.error ?? (contaminated.length && !opts.allowGlobalSkills ? `without arm read global skill(s): ${contaminated.join(", ")}` : null);
 
-      let score = 0, passed = false, graders = [], judgeCostUsd = 0;
+      let score = null, passed = false, graders = [], judgeCostUsd = 0;
       if (!error) {
         const raw = [];
         for (const g of c.parsed.graders) {
@@ -280,27 +288,27 @@ export async function runSuite(opts) {
           else {
             const r = await evaluateLlmGrader(g, { caseName: c.name, response: execRes.response, changedFiles, cwd: staged.cwd, judgeModel: opts.judgeModel });
             judgeCostUsd += r.judgeCostUsd;
-            totalJudgeCost += r.judgeCostUsd;
             raw.push(r);
           }
         }
         ({ score, passed, graders } = scoreGraders(raw, opts.ablation));
       }
 
+      totalJudgeCost += judgeCostUsd;
       const run = {
-        score: error ? null : score, passed, turns: execRes.turns, costUsd: null, judgeCostUsd,
+        score, passed, turns: execRes.turns, costUsd: null, judgeCostUsd,
         usage: execRes.usage, durationSeconds: round(execRes.durationSeconds, 2), startedAt: runStarted,
         error, errorKind: execRes.errorKind ?? (error ? "global_skill_contamination" : null),
         rawTools: execRes.rawTools, globalSkillReads: globalSkillNames,
         ...(opts.keepTemp ? { tracePath, workspacePath: staged.cwd } : {}),
         graders,
       };
-      process.stderr.write(`[${idx + 1}/${jobs.length}] ${c.name} | ${arm.padEnd(7)} #${runIndex} | ${error ? `ERR(${run.errorKind})` : passed ? "PASS" : `FAIL(${score.toFixed(2)})`} | ${run.durationSeconds}s | tok=${runTokens}\n`);
-      return { caseName: c.name, arm, runIndex, run };
+      process.stderr.write(`[${number}/${totalRuns}] ${c.name} | ${arm.padEnd(7)} #${runIndex} | ${error ? `ERR(${run.errorKind})` : passed ? "PASS" : `FAIL(${score.toFixed(2)})`} | ${run.durationSeconds}s | tok=${runTokens}\n`);
+      return run;
     } finally {
       if (!opts.keepTemp) fs.rmSync(runRoot, { recursive: true, force: true });
     }
-  })));
+  }
 
   let agyVersion = null;
   try { agyVersion = execFileSync("agy", ["--version"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim(); } catch {}
@@ -309,10 +317,7 @@ export async function runSuite(opts) {
     durationSeconds: round((Date.now() - t0) / 1000, 2),
     costUsd: null, judgeCostUsd: round(totalJudgeCost), partial: Boolean(abortReason), abortReason,
     suite: { harness: "agy", ablation: opts.ablation, modelOverride: opts.model, judgeModel: opts.noJudge ? null : opts.judgeModel, caseFilter: opts.caseGlob, concurrency: opts.concurrency, ruleFile, totalTokens },
-    cases: cases.map((c) => ({
-      name: c.name,
-      arms: Object.fromEntries(arms.map((arm) => [arm, flat.filter((x) => x?.caseName === c.name && x.arm === arm).sort((a, b) => a.runIndex - b.runIndex).map((x) => x.run)])),
-    })),
+    cases: results,
   };
 }
 

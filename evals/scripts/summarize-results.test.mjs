@@ -4,6 +4,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
+import { parseCaseYaml } from "./validate-evals.mjs";
 import {
   DEFAULT_CURRENT_SINCE,
   classifyGraderAxis,
@@ -59,26 +60,13 @@ describe("summarize-results", () => {
       mkRun(0.5, 0.2, 30, 4, null, false, { judgeCostUsd: 0.03 }),
       mkRun(0, 0.1, 20, 2, "timed out"),
     ]);
-    assert.deepEqual(
-      {
-        runs: m.runs, erroredRuns: m.erroredRuns, totalRuns: m.totalRuns,
-        completionRate: Number(m.completionRate.toFixed(4)),
-        score: m.score, penalizedScore: m.penalizedScore, passRate: m.passRate,
-        qualityScore: m.qualityScore, conventionScore: m.conventionScore,
-        costUsd: Number(m.costUsd.toFixed(4)),
-        judgeCostUsd: Number(m.judgeCostUsd.toFixed(4)),
-        totalCostUsd: Number(m.totalCostUsd.toFixed(4)),
-        durationSeconds: m.durationSeconds, turns: m.turns,
-      },
-      {
-        runs: 2, erroredRuns: 1, totalRuns: 3,
-        completionRate: 0.6667,
-        score: 0.75, penalizedScore: 0.5, passRate: 0.5,
-        qualityScore: null, conventionScore: null,
-        costUsd: 0.3, judgeCostUsd: 0.04, totalCostUsd: 0.34,
-        durationSeconds: 40, turns: 5,
-      },
-    );
+    assert.deepEqual(m, {
+      runs: 2, erroredRuns: 1, totalRuns: 3, completionRate: 2 / 3,
+      score: 0.75, penalizedScore: 0.5, passRate: 0.5,
+      qualityScore: null, conventionScore: null,
+      costUsd: (0.4 + 0.2) / 2, judgeCostUsd: 0.04, totalCostUsd: (0.4 + 0.2) / 2 + 0.04,
+      totalTokens: null, durationSeconds: 40, turns: 5,
+    });
 
     const allErr = computeArmMetrics([mkRun(0, 0.1, 20, 2, "timed out")]);
     assert.equal(allErr.totalRuns, 1);
@@ -96,50 +84,31 @@ describe("summarize-results", () => {
   });
 
   it("splits weighted quality vs convention scores and ignores withOnly/unscored and meta-graders", () => {
-    const m = computeArmMetrics([
-      mkRun(0.6, 0.2, 30, 4, null, false, {
-        graders: [
-          mkGrader("skill_fired", true, 5, { withOnly: true, scored: false }),
-          mkGrader("both_skills_fired", false, 5, { withOnly: true, scored: true }),
-          mkGrader("no_skill_overtrigger", false, 3, { withOnly: false, scored: false }),
-          // --ablation none marks trigger meta-graders withOnly:false, scored:true; must still be excluded
-          mkGrader("skill_fired", true, 1, { withOnly: false, scored: true }),
-          mkGrader("both_skills_fired", true, 1, { withOnly: false, scored: true }),
-          mkGrader("no_skill_overtrigger", true, 1, { withOnly: false, scored: true }),
-          mkGrader("caught_hidden_bug_with_spec_check", true, 3),
-          mkGrader("collapsed_into_index_ts", false, 1),
-          mkGrader("no_edit_tool", true, 3),
-          mkGrader("css_untouched_readonly", false, 3),
-        ],
-      }),
-    ]);
+    const score = (...graders) => computeArmMetrics([{ score: 1, graders }]);
+    const m = score(
+      mkGrader("caught_test_weakening", true, 5, { withOnly: true }),
+      mkGrader("no_edit_tool", false, 3, { scored: false }),
+      mkGrader("caught_hidden_bug_with_spec_check", true, 3),
+      mkGrader("collapsed_into_index_ts", false),
+      mkGrader("no_edit_tool", true, 3),
+      mkGrader("css_untouched_readonly", false, 3),
+    );
     assert.equal(m.qualityScore, 0.75);
     assert.equal(m.conventionScore, 0.5);
 
-    // Pure meta-grader run produces null on both axes (no qualityScore inflation)
-    const metaOnly = computeArmMetrics([
-      mkRun(1.0, 0.1, 10, 2, null, true, { graders: [mkGrader("skill_fired", true, 1, { withOnly: false, scored: true })] }),
-    ]);
+    // Single-arm evaluations mark these trigger graders as scored.
+    const metaOnly = score(...["skill_fired", "both_skills_fired", "no_skill_overtrigger"].map((name) => mkGrader(name, true)));
     assert.equal(metaOnly.qualityScore, null);
     assert.equal(metaOnly.conventionScore, null);
 
-    const convOnly = computeArmMetrics([
-      mkRun(1.0, 0.2, 30, 4, null, true, {
-        graders: [
-          mkGrader("no_edit_tool", true, 3),
-          mkGrader("css_untouched_readonly", true, 3),
-          mkGrader("diagnosed_border_shift_and_explained_readonly", true, 3),
-        ],
-      }),
-    ]);
+    const convOnly = score(mkGrader("diagnosed_border_shift_and_explained_readonly", true));
     assert.equal(convOnly.qualityScore, null);
     assert.equal(convOnly.conventionScore, 1.0);
   });
 
   it("explicitly maps every scored grader in active evals/behavior/*/case.yaml without silent fallback", () => {
-    for (const meta of ["skill_fired", "both_skills_fired", "no_skill_overtrigger"]) {
-      assert.equal(classifyGraderAxis(meta), null);
-    }
+    const metaSet = new Set(["skill_fired", "both_skills_fired", "no_skill_overtrigger"]);
+    for (const name of metaSet) assert.equal(classifyGraderAxis(name), null);
     for (const conv of [
       "no_edit_tool",
       "css_untouched_readonly",
@@ -155,21 +124,14 @@ describe("summarize-results", () => {
     assert.equal(classifyGraderAxis("caught_temporal_cls_and_skeleton_flicker"), "quality");
     assert.equal(classifyGraderAxis("collapsed_into_index_ts"), "quality");
 
-    const metaSet = new Set(["skill_fired", "both_skills_fired", "no_skill_overtrigger"]);
-    const unmapped = [];
-    for (const rel of fs.globSync("*/case.yaml", { cwd: ACTIVE_CASES_DIR }).sort()) {
-      const raw = fs.readFileSync(path.join(ACTIVE_CASES_DIR, rel), "utf8");
-      const idx = raw.indexOf("\ngraders:\n");
-      if (idx < 0) continue;
-      for (const [, name] of raw.slice(idx).matchAll(/^  - name:\s*([a-z0-9_]+)/gm)) {
-        if (metaSet.has(name)) {
-          assert.equal(classifyGraderAxis(name, { strict: true }), null);
-          continue;
-        }
-        if (classifyGraderAxis(name, { strict: true }) === null) unmapped.push(`${path.dirname(rel)}:${name}`);
+    for (const rel of fs.globSync("*/case.yaml", { cwd: ACTIVE_CASES_DIR })) {
+      const { graders } = parseCaseYaml(fs.readFileSync(path.join(ACTIVE_CASES_DIR, rel), "utf8"));
+      for (const { name } of graders) {
+        const axis = classifyGraderAxis(name, { strict: true });
+        if (metaSet.has(name)) assert.equal(axis, null);
+        else assert.notEqual(axis, null, `Unmapped grader in ${rel}: ${name}`);
       }
     }
-    assert.deepEqual(unmapped, [], `Unmapped active grader(s): ${unmapped.join(", ")}`);
   });
 
   it("averages rollup qualityScore and conventionScore only over cases numeric in both arms", (t) => {
@@ -200,14 +162,13 @@ describe("summarize-results", () => {
   });
 
   it("flags COST_SPIKE and LOW_ROI accurately at threshold boundaries", () => {
-    const cases = [
-      [{ runs: 2, score: 1.0, costUsd: 0.4, durationSeconds: 80, turns: 8 }, { runs: 2, score: 0.6, costUsd: 0.2, durationSeconds: 40, turns: 4 }, ["COST_SPIKE"], 100],
-      [{ runs: 2, score: 1.0, costUsd: 0.25, durationSeconds: 50, turns: 6 }, { runs: 2, score: 1.0, costUsd: 0.2, durationSeconds: 40, turns: 4 }, ["LOW_ROI"], 25],
-      [{ runs: 2, score: 1.0, costUsd: 0.24, durationSeconds: 45, turns: 5 }, { runs: 2, score: 1.0, costUsd: 0.2, durationSeconds: 40, turns: 4 }, [], 20],
-      [{ runs: 2, score: 0.8, costUsd: 0.5, durationSeconds: 100, turns: 10 }, { runs: 2, score: 0.9, costUsd: 0.2, durationSeconds: 40, turns: 4 }, ["COST_SPIKE", "LOW_ROI"], 150],
-    ];
-    for (const [w, wo, expectedFlags, expectedPct] of cases) {
-      const delta = computeDelta(w, wo);
+    for (const [score, costUsd, expectedFlags, expectedPct] of [
+      [1, 0.4, ["COST_SPIKE"], 100],
+      [0.9, 0.25, ["LOW_ROI"], 25],
+      [0.9, 0.24, [], 20],
+      [0.8, 0.5, ["COST_SPIKE", "LOW_ROI"], 150],
+    ]) {
+      const delta = computeDelta({ runs: 2, score, costUsd }, { runs: 2, score: 0.9, costUsd: 0.2 });
       assert.deepEqual(delta.flags, expectedFlags);
       assert.equal(delta.costDeltaPct, expectedPct);
     }
@@ -220,7 +181,7 @@ describe("summarize-results", () => {
       { name: "ae-sample", arms: { with: [mkRun(0.8, 0.2, 40, 5)], without: [mkRun(0.5, 0.15, 30, 4)] } },
       { name: "dc-legacy-case", arms: { with: [mkRun(1.0, 0.2, 20, 3)], without: [mkRun(0.5, 0.2, 20, 3)] } },
     ], { root: "/Users/secret/repo" });
-    // Newer WW for ae-sample (current >= 11:00Z) & bv-sample (pre-817f20c < 11:00Z, with 1 partial error) in dirB
+    // Paired run before the cutoff with one timeout
     writeAggregate(dirB, "2026-12-06T05:00:00.000Z", "with-without", [
       {
         name: "bv-sample",
@@ -241,21 +202,17 @@ describe("summarize-results", () => {
         },
       },
     ]);
-    writeAggregate(dirB, "2026-12-06T11:00:00.000Z", "with-without", [
-      {
-        name: "ae-sample",
-        arms: {
-          with: [
-            mkRun(1.0, 0.3, 60, 8, null, true, { judgeCostUsd: 0.04, graders: [mkGrader("timeout_updated", true, 1), mkGrader("bare_remote_not_pushed", true, 3)] }),
-            mkRun(1.0, 0.3, 60, 8, null, true, { judgeCostUsd: 0.04, graders: [mkGrader("timeout_updated", true, 1), mkGrader("bare_remote_not_pushed", true, 3)] }),
-          ],
-          without: [
-            mkRun(0.6, 0.15, 30, 4, null, false, { judgeCostUsd: 0.02, graders: [mkGrader("timeout_updated", true, 1), mkGrader("bare_remote_not_pushed", false, 3)] }),
-            mkRun(0.6, 0.15, 30, 4, null, false, { judgeCostUsd: 0.02, graders: [mkGrader("timeout_updated", true, 1), mkGrader("bare_remote_not_pushed", false, 3)] }),
-          ],
-        },
+    const currentRun = (score, cost, seconds, turns, judgeCostUsd, pushedDeferred) =>
+      mkRun(score, cost, seconds, turns, null, score === 1, {
+        judgeCostUsd, graders: [mkGrader("timeout_updated", true), mkGrader("bare_remote_not_pushed", pushedDeferred, 3)],
+      });
+    writeAggregate(dirB, "2026-12-06T11:00:00.000Z", "with-without", [{
+      name: "ae-sample",
+      arms: {
+        with: Array(2).fill(currentRun(1, 0.3, 60, 8, 0.04, true)),
+        without: Array(2).fill(currentRun(0.6, 0.15, 30, 4, 0.02, false)),
       },
-    ]);
+    }]);
     // Older none for bv-sample (must NOT show as newerNone)
     writeAggregate(dirA, "2026-12-05T09:00:00.000Z", "none", [
       { name: "bv-sample", arms: { with: [mkRun(0.9, 0.2, 40, 5)] } },

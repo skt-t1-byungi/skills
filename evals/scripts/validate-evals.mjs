@@ -130,6 +130,11 @@ export function validateRepo({ rootDir = DEFAULT_REPO_ROOT, skipScaffolds = fals
     }
   }
 
+  // Some behavior scaffolds copy their starting code from the published examples.
+  for (const file of fs.globSync("examples/lean-code/*/before/*.ts", { cwd: rootDir })) {
+    checkLeaks(file, readText(path.join(rootDir, file)));
+  }
+
   // 3. Behavior cases
   const behaviorDir = path.join(rootDir, "evals/behavior");
   if (fs.existsSync(behaviorDir)) {

@@ -59,7 +59,7 @@ describe("validate-evals", () => {
     assert.ok(report.errors.some((e) => /Hierarchy violation/.test(e.message) && /auto-execute/.test(e.message)));
   });
 
-  it("detects duplicate ids, unknown expected_skill, and anonymization leaks in queries.json", (t) => {
+  it("detects invalid queries and anonymization leaks in queries and shared fixtures", (t) => {
     const root = makeValidRepo(t);
     fs.writeFileSync(
       path.join(root, "evals/trigger/queries.json"),
@@ -68,8 +68,12 @@ describe("validate-evals", () => {
         { id: "dup", query: "email bob@gmail.com", expected_skill: "nonexistent-skill", source: "합성" },
       ]),
     );
+    const fixture = "examples/lean-code/ts-demo/before/parser.ts";
+    fs.mkdirSync(path.dirname(path.join(root, fixture)), { recursive: true });
+    fs.writeFileSync(path.join(root, fixture), "// fixture owner: bob@gmail.com");
     const report = validateRepo({ rootDir: root, skipScaffolds: true });
     assert.equal(report.ok, false);
+    assert.ok(report.errors.some((e) => e.scope === fixture && e.message.includes("email-address")));
     for (const pat of [/Duplicate id/, /Invalid expected_skill/, /local-unix-path/, /email-address/]) {
       assert.ok(report.errors.some((e) => pat.test(e.message)), `Missing error matching ${pat}`);
     }
