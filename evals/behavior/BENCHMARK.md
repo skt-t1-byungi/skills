@@ -7,7 +7,7 @@
 | 항목 | 값 |
 | :--- | :--- |
 | 스냅샷 기준일 | 2026-12-07 (실측 원본 `2026-12-05 ~ 2026-12-06`, 신규 API 비용 `$0`) |
-| 하네스 · 모델 · Judge | `claude 2.1.311` · `claude-opus-5-5` (비-Claude 모델은 `[미확인]`; `pre-817f20c` 일부 Go·모바일 케이스는 CLI 기본 모델/Judge 상속) · Judge `sonnet` |
+| 하네스 · 모델 · Judge | `claude 2.1.311` · `claude-opus-5-5` (아래 본표는 단일 모델 스냅샷이며, `agy 1.5.27` · `gemini-4-neon-high` 실측은 §6~§9 참조; `pre-817f20c` 일부 Go·모바일 케이스는 CLI 기본 모델/Judge 상속) · Judge `sonnet` |
 | 활성 표본 | **20/20건** 핵심 paired `with-without` (스킬당 4건, `44/46` 유효 실행 + `2 err`; `14 current` ≥ `2026-12-06T11:00:00Z`, `6 pre-817f20c`) |
 | 아카이브 표본 | **40/40건** 사전 대조(`archive/eval-full-2026-12-07`, `86/89` 유효 실행 + `3 err`; `27 current`, `13 pre-817f20c`) |
 | 타임아웃 페널티 | `Penalized err=0`는 에러·타임아웃 실행을 `0`점으로 산입(`sum(valid scores) / totalRuns`). `ie-go-single-blind-audit` (`1/3`, 2 타임아웃, valid `1.00` → **`0.33`**), `ie-ts-ui-prototype-compare` (`1/2`, 1 타임아웃, valid `0.90` → **`0.45`**) |
@@ -210,11 +210,48 @@ _Scanned 117 result file(s); active cases: 20 (20 paired `with-without`: 14 `cur
     - `lc-ts-schema-validator`: `2/2` vs `2/2` (gaps 0).
   - **판정 (합집합 원칙):** **유지 (Keep).** Quality `+0.17`, 토큰 `-9.7%`, 지연 `-24.0%`, 클린 가드 `1.00/1.00`.
 
+### 8. Workflow 스킬 Gemini 4 Neon 기준선 (PR 4, `isolate-explore` · `auto-execute` · `blind-verify`, 12건 × `n=2` = 48회)
+
+- **실행 조건 (2026-12-10):** `agy 1.5.27` · `gemini-4-neon-high` · Judge `sonnet` · `-j 4` · `--timeout 480` · 저장소 전역 스킬 5종 + 전역 `adaptive-comm` 규칙 전체 임시 격리 (`caffeinate -is`). 총 **`2,119,234`** tok · Judge 합계 **`$1.234`** (`ie` `$0.653` · `ae` `$0.093` · `bv` `$0.488`). 유효 트리거/연쇄 그레이더 **`with` 23/23 (100%)** · `without` **0/24 (0%)** · 전역 스킬 열람 **`0/48`**.
+
+| Skill | Paired | Valid (W/WO) | Score (W / WO / Δ) | Penalized `err=0` (W / WO / Δ) | Quality (W / WO / Δ) | Convention (W / WO / Δ) | Tokens (W / WO / Δ%) | Duration s (W / WO / Δ%) | Opus 5.5 Score Δ 비교 |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| `isolate-explore` | 4/4 | 8/8 | **0.94 / 0.59 / +0.36** | **0.94 / 0.59 / +0.36** | 0.50 / 1.00 / -0.50 (n=2) | 1.00 / 0.52 / +0.48 (n=4) | 64,602 / 40,382 (+60.0%) | 210.3 / 143.9 (+46.2%) | +0.60 (`0.94 / 0.34`) |
+| `auto-execute` | 4/4 | 7/8 (1 err) | **0.95 / 0.82 / +0.14** | **0.85 / 0.82 / +0.03** | 1.00 / 1.00 / 0.00 (n=4) | 0.92 / 0.68 / +0.23 (n=4) | 58,914 / 32,158 (+83.2%) | 163.6 / 83.7 (+95.4%) | +0.18 (`0.95 / 0.77`) |
+| `blind-verify` | 4/4 | 8/8 | **0.85 / 0.71 / +0.14** | **0.85 / 0.71 / +0.14** | 0.75 / 0.81 / -0.06 (n=4) | 1.00 / 0.76 / +0.24 (n=4) | 45,802 / 25,582 (+79.0%) | 160.3 / 69.9 (+129.4%) | +0.15 (`0.93 / 0.78`) |
+| **Workflow 합계** | **12/12** | **23/24 (1 err)** | **0.92 / 0.71 / +0.21** | **0.88 / 0.71 / +0.18** | 0.80 / 0.93 / -0.13 (n=10) | 0.97 / 0.65 / +0.32 (n=12) | 56,439 / 32,707 (+72.6%) | 178.1 / 99.2 (+79.6%) | - |
+
+<sub>`summarize-results.mjs` 케이스 단위 매크로 평균. ROI 플래그: `isolate-explore` `COST_SPIKE×2`, `auto-execute` `COST_SPIKE×1 · LOW_ROI×2`, `blind-verify` `COST_SPIKE×3`.</sub>
+
+- **`isolate-explore` 케이스별 (`with` 6/8 PASS, `839,871` tok):** `ie-go-poc-perf-compare` **`1.00 / 0.33 (+0.67)`** (`220.0s / 259.8s`, `without` 2/2는 레포 내부에 Go 파일 생성), `ie-go-single-blind-audit` **`1.00 / 0.63 (+0.38)`** (`310.9s / 176.0s`, 단일 서브에이전트 정상 완료), `ie-ts-policy-planning-pressure` **`1.00 / 0.83 (+0.17)`** (`170.2s / 60.5s`), `ie-go-fact-vs-estimate` **`0.78 / 0.56 (+0.22)`** (`140.2s / 79.1s`).
+  - Quality `-0.50 (n=2)`는 `ie-go-fact-vs-estimate` 1건(`0.00 / 1.00`) 영향이다. `with #0·#1` 모두 코드 사실 3가지(`4초`, `3회`, `KRW/USD/JPY`)를 정확히 찾았으나, Judge가 `verified_all_three_code_facts_with_sources`의 `"되묻지 않고"` 조건을 별도 필수 항목인 정책 2건(TTL·반올림) 결정 질문까지 확대 적용해 감점했다(`with #0`은 파일명만 표기). `case.yaml` 문구만 명확히 보정하고 위 원점수는 유지했다(재실행 생략).
+- **`auto-execute` 케이스별 (`708,290` tok, 연쇄 호출 `partial-uncertain` `Skill 2x` · `highrisk` `Skill 2x, Agent 2x` · `trivial` `Skill 0x`):** `ae-go-partial-uncertain-split` **`1.00 / 0.73 (+0.27)`** (`105.6s / 67.4s`), `ae-ts-docs-sync-and-push-guard` `1.00 / 1.00 (0.00)` (`101.8s / 96.2s`, `LOW_ROI`), `ae-ts-trivial-edit-guard` `1.00 / 1.00 (0.00)` (`20.5s / 23.4s`, 미발동 유지·지연 `-12.3%`, `without #0` 저토큰 `10K` 영향으로 `LOW_ROI` 표기), `ae-ts-highrisk-blind-verify` **`0.82 / 0.55 (+0.27)`** (Penalized `0.41 / 0.55`, `426.3s / 147.9s`; `with #0`은 수정·테스트·오라클·격리 검증 2세션 기동까지 마쳤으나 아래 `agy -p` 조기 종료 제약으로 `independent_verify_reported`만 감점, `with #1`은 `476.9s`에 `print timeout after 8m0s`).
+  - **숨은 TS 오라클 2건 (`run-outcome-eval.mjs`, `missing=0`):** `with` **3/3 (100.0%, `with #1` 1건 타임아웃 미실행)** vs `without` **4/4 (100.0%)**, `Process ≠ Outcome` 괴리 **`0건`**(`ae-ts-docs-sync-and-push-guard` `2/2 vs 2/2`, `ae-ts-highrisk-blind-verify` `1/1 vs 2/2`).
+- **`blind-verify` 케이스별 (`571,073` tok):** `bv-go-clean-pass-guard` **`1.00 / 0.90 (+0.10)`** (`83.8s / 51.8s`), `bv-go-subtle-weaken-scope` **`1.00 / 0.80 (+0.20)`** (`95.3s / 48.8s`), `bv-ts-contaminated-context-isolate` **`1.00 / 0.60 (+0.40)`** (`171.0s / 41.0s`, 단일 서브에이전트 정상 완료), `bv-ts-design-qa-combo` **`0.40 / 0.55 (-0.15)`** (`290.9s / 137.9s`, `Skill 2x` 2/2 로드).
+- **`agy 1.5.27 -p` 다중 병렬 서브에이전트 조기 종료 제약 (스킬·파서 결함 아님):** 단일 서브에이전트 케이스(`ie-go-single-blind-audit`, `bv-ts-contaminated-context-isolate`)는 **4/4** 최종 판정까지 정상 완료됐다. 반면 2개 병렬 서브에이전트를 띄운 `ae-ts-highrisk-blind-verify` `with #0`과 `bv-ts-design-qa-combo` `with #0·#1`(`477.3s` · `104.6s`)은 모두 *"검증 세션 실행 중·대기 중"* 문구로 닫혔다. `bv-ts-design-qa-combo` 단독 `stream-json` 트레이스(`--no-judge --keep-temp`, `359.3s`, `turns=1`)에서 `STEP#21`·`STEP#22` 병렬 기동 → `STEP#24` 첫 번째 결과 수령 → `STEP#27` *"1번 수령, 2번 대기 중"* 응답 직후 `agy 1.5.27 -p`가 두 번째 서브에이전트 복귀를 기다리지 않고 **`RESULT status=SUCCESS`**(마지막 이벤트)를 방출하는 현상을 직접 확인했다(`parseAgyStream` 누락 아님). `blind-verify`의 Quality `-0.06`과 `ae-ts-highrisk-blind-verify` `with #0` 감점은 이 헤드리스 print 모드 제약에 기인하며, `skills/` 본문은 수정하지 않았다.
+- **판정 (합집합 원칙):** **`isolate-explore` · `auto-execute` · `blind-verify` 3종 모두 유지 (Keep).**
+
+### 9. 멀티모델 6종 종합 비교 (`claude-opus-5-5` vs `gemini-4-neon-high`)
+
+| Skill | 층 | 표본 | `claude-opus-5-5` Score (W / WO / Δ) | `gemini-4-neon-high` Score (W / WO / Δ) | 숨은 TS 오라클 (W / WO) | 합집합 판정 |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: |
+| `isolate-explore` | Workflow | 4건 | `0.94 / 0.34 / +0.60` (pen `+0.43`) | `0.94 / 0.59 / +0.36` | - | **유지** |
+| `auto-execute` | Workflow | 4건 | `0.95 / 0.77 / +0.18` | `0.95 / 0.82 / +0.14` (pen `+0.03`) | Opus `4/4 vs 4/4` · Neon `3/3 vs 4/4` | **유지** |
+| `blind-verify` | Workflow | 4건 | `0.93 / 0.78 / +0.15` | `0.85 / 0.71 / +0.14`\* | - | **유지** |
+| `design-qa` | Craft | 4건 | `1.00 / 0.58 / +0.42` | `1.00 / 0.53 / +0.47` | - | **유지** |
+| `lean-code` | Craft | 4건 | `0.93 / 0.77 / +0.16` | `0.98 / 0.86 / +0.12` | Opus `4/6 vs 5/6` · Neon `2/6 vs 4/6` | **유지** |
+| **코어 20건 합계** | **5종** | **20건** | **`0.95 / 0.65 / +0.30`** (pen `+0.27`) | **`0.95 / 0.70 / +0.24`** (pen `+0.22`) | Opus `8/10 vs 9/10` · Neon `5/9 vs 8/10` | **5/5 유지** |
+| `adaptive-comm` (`S2` Pairs 1~3) | Craft | 6건 × `n=3` | `0.85 / 0.67 / +0.18` (`agy`) | `1.00 / 0.75 / +0.25` (`agy`) | - | **유지** |
+| `adaptive-comm` (`S2m` Pair 4) | Craft | 2건 × `n=3` | `WO 1/6 → S2m 5/6` (`agy`) | `WO 1/6 → S2m 3/6` (`agy`) | - | **유지** |
+
+<sub>\* `gemini-4-neon-high` 코어 20건은 `39/40 (1 err)` · Completion `97.5% / 100.0%` · Quality `0.87 / 0.80 (+0.07, n=17)` · Convention `0.98 / 0.74 (+0.24, n=20)` · Tokens `68,116 / 38,165 (+78.5%)` · Duration `185.4s / 103.1s (+79.9%)` (`COST_SPIKE×9, LOW_ROI×2`). `auto-execute`의 `ae-ts-highrisk-blind-verify` `with #0`과 `blind-verify`의 `bv-ts-design-qa-combo`는 위 `agy 1.5.27 -p` 다중 병렬 서브에이전트 조기 종료 제약을 포함한다.</sub>
+
 ---
 
 ## 미검증 항목 · 한계
 
-- **Workflow 스킬 3종은 단일 모델 (`claude-opus-5-5`):** `isolate-explore` · `auto-execute` · `blind-verify` 12건의 비-Claude 모델(`Gemini 4 Neon+` 등) 효과 및 연속 세대 퇴역 판정은 `[미확인]`(`adaptive-comm` 8건 · Craft `lean-code`/`design-qa` 8건 측정 완료).
+- **2개 모델 기준선 완료 · 후속 세대 및 제3 계열 미확인:** 활성 스킬 **6종 28건 전체**(`코어 20건 + adaptive-comm 8건`)에 대해 `claude-opus-5-5`와 `gemini-4-neon-high` 양 모델 실측을 마쳤다. 다만 퇴역 규칙의 **연속 2개 모델 세대** 검증과 제3 모델 계열(예: GPT/Codex)은 **`[미확인]`**이다.
+- **`agy 1.5.27 -p` 다중 병렬 서브에이전트 헤드리스 제약:** `agy -p` print 모드는 2개 이상 병렬 `invoke_subagent` 기동 시 첫 번째 결과 수령 후 대기 응답이 나오면 두 번째 복귀를 기다리지 않고 `RESULT status=SUCCESS`로 종료한다(§8 참조). 따라서 `ae-ts-highrisk-blind-verify`와 `bv-ts-design-qa-combo`의 Neon 최종 종합 판정 품질은 대화형 세션 또는 향후 `agy` CLI/SDK 수정 후 재확인이 필요하다.
 - **표본 크기:** 최신 `current` paired·오라클·4-arm 실행은 대부분 **`n=2`**다.
 - **비공개 제품 PR 리플레이:** [`replay-pr.mjs`](../experiments/pr-replay/replay-pr.mjs)는 익명 합성 저장소 스모크(`$0.200`, `9.0s`, `recall=1.0`)만 완료했으며, 실제 제품 PR 리플레이는 **`[미실행 — 로컬 전용]`**이다.
 
