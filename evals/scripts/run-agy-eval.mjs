@@ -120,7 +120,8 @@ export function stageWorkspace({ caseDir, parsedCase, arm, rulePath = null, runR
   if (arm === "with" && rulePath) {
     const target = path.join(cwd, "AGENTS.md");
     const prefix = fs.existsSync(target) ? `${readText(target).trimEnd()}\n\n` : "";
-    fs.writeFileSync(target, `${prefix}${readText(rulePath)}`, "utf8");
+    const body = readText(rulePath).replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n?/, "");
+    fs.writeFileSync(target, `${prefix}${body}`, "utf8");
   } else if (arm === "with") {
     for (const rel of parsedCase.plugins) {
       const src = path.resolve(caseDir, rel);
@@ -199,7 +200,8 @@ async function evaluateLlmGrader(grader, { caseName, response, changedFiles, cwd
   let passed = false, explanation = `judge parse error (exit=${res.exitCode})`, judgeCostUsd = 0;
   try {
     const env = JSON.parse(res.stdout);
-    const verdict = JSON.parse(String(env.result ?? "").replace(/^```json\s*|\s*```$/g, "").trim());
+    const raw = String(env.result ?? "");
+    const verdict = JSON.parse(raw.match(/\{[\s\S]*\}/)?.[0] ?? raw.trim());
     ({ passed, explanation, judgeCostUsd } = { passed: Boolean(verdict.passed), explanation: String(verdict.explanation ?? ""), judgeCostUsd: Number(env.total_cost_usd ?? 0) });
   } catch {}
   return { name: grader.name, type: "llm", passed, weight: Number(grader.weight ?? 1), explanation: sanitizeText(explanation), judgeCostUsd };

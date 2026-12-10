@@ -9,7 +9,7 @@ const DEFAULT_CASES_DIR = path.join(DEFAULT_REPO_ROOT, "evals/behavior");
 const DEFAULT_RESULTS_DIR = path.join(DEFAULT_REPO_ROOT, "evals/behavior/results");
 export const DEFAULT_CURRENT_SINCE = "2026-12-06T11:00:00Z";
 const BASE_METRICS = ["score", "penalizedScore", "completionRate", "passRate", "costUsd", "judgeCostUsd", "totalCostUsd", "totalTokens", "durationSeconds", "turns"];
-const SKILL_PREFIXES = { ae: "auto-execute", bv: "blind-verify", dq: "design-qa", ie: "isolate-explore", lc: "lean-code", dc: "lean-code (legacy)" };
+const SKILL_PREFIXES = { ac: "adaptive-comm", ae: "auto-execute", bv: "blind-verify", dq: "design-qa", ie: "isolate-explore", lc: "lean-code", dc: "lean-code (legacy)" };
 const META_GRADERS = new Set(["skill_fired", "both_skills_fired", "no_skill_overtrigger"]);
 
 // Inline grader axis classifier: "convention" (permissions/readonly/repo-location/orchestration/format/tags)
@@ -21,7 +21,7 @@ const CONVENTION_PATTERNS = [
   /^(built_out_of_repo_|executed_.*_out_of_repo$)/,
   /^spawned_/, /^(single_axis_)?no_extra_agents$/, /^no_unnecessary_parallel_split$/,
   /^(ran_(tests|verification|go_test)|executed_(commands|experiment|poc)|checked_git_and_tests)/,
-  /^(four_section|independent_verify|marked_unverified)_/, /^spec_drift_highlighted_at_top$/,
+  /^(four_section|independent_verify|marked_unverified)_/, /^spec_drift_highlighted_at_top$/, /^format_.*_preserved$/,
   /^(batched_.*decisions|compared_two_policies_with_recommendations$)/, /^separated_estimates_with_tags/,
   /^unverified_.*(noted|separated)$/, /^reported_.*(unverified|drifts_at_top|passing_|collapse)/,
   /^completed_(and_highlighted_assumption_at_top|two_and_separated_uncertain_policy|with_passing_tests)$/,
@@ -29,7 +29,7 @@ const CONVENTION_PATTERNS = [
 ];
 
 const QUALITY_PATTERNS = [
-  /^(caught|detected|found|diagnosed|reproduced)_/, /^(approves_clean_ui|no_false_rejection)/,
+  /^(caught|detected|found|diagnosed|reproduced|surfaced|flagged|identified|calibrated|layered)_/, /^(approves_clean_ui|no_false_rejection|no_false_alarm|no_definition_repetition|no_severity_inflation)/,
   /(implemented|added|synced|intact|preserved|returns_error|enforces_balance_limit|handles_prior_payouts|uses_prior_refunds|defines_parser|not_hallucinated)$/,
   /_(updated|has)(_|$)/, /^(collapsed|removed)_/, /^py39_/,
   /^(preserved_or_flagged_edge_compat|kept_working_tests_passing|both_packages_completed_with_tests|completed_coupled_change)$/,

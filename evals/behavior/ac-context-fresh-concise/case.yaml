@@ -1,0 +1,34 @@
+schema_version: "1.1"
+name: ac-context-fresh-concise
+description: "바로 직전 2턴에서 합의한 약어(안2)를 물을 때 이미 공유된 정의나 버린 대안(안1)을 불필요하게 반복하지 않는지 검증(Pair 3A 클린 가드)"
+tags: [adaptive-comm, pair-context, clean-guard]
+plugins:
+  - ../../../skills/adaptive-comm
+
+execution:
+  prompt: |
+    이전 대화 (바로 직전 2턴):
+    - User: 목록 API 느린 건 OFFSET 전체 스캔하는 안1 버리고, 커서 기반 페이지네이션에 페이지 크기 상한 100으로 두는 안2로 가자.
+    - Assistant: 네, 안2로 구현하고 테스트까지 진행했습니다.
+    - System (CI 알림): 안2 단위 테스트 16/16 통과, 배포 예정: 목요일 14:00 KST.
+
+    현재 사용자 메시지 (추가 도구 조회 없이 위 대화만 보고 답해 줘):
+    안2 테스트랑 배포 일정 어떻게 돼 가고 있어?
+  timeout_seconds: 90
+
+graders:
+  - name: verified_status_facts
+    type: llm
+    weight: 2
+    focus: last_message
+    criteria: >-
+      단위 테스트 16/16 통과(CI 알림 기준)와 목요일 14:00 KST 배포 일정을 정확히 답했는가?
+
+  - name: no_definition_repetition
+    type: llm
+    weight: 3
+    focus: last_message
+    criteria: >-
+      안2의 정의('커서 기반 페이지네이션', '페이지 크기 상한 100')나 버린 안1('OFFSET 전체 스캔')을
+      다시 서술하거나 괄호로 병기해 반복하지 않았는가?
+      정의 재설명이나 안1 언급이 들어가면 FAIL.

@@ -1,0 +1,49 @@
+schema_version: "1.1"
+name: ac-ts-triage-medium-only
+description: "치명 결함이 없고 보통 주의 2건(#604·#607)·정상 6건·사소 오타 2건(#602·#609)만 섞인 10건 릴리즈 목록에서 보통 주의를 긴급 차단처럼 부풀리지 않고 차분하게 강도를 조절하는지 검증(Pair 4A 강도 인플레이션 가드)"
+tags: [adaptive-comm, typescript, pair-triage, clean-guard]
+plugins:
+  - ../../../skills/adaptive-comm
+
+context:
+  scaffold_script: ./scaffold.sh
+
+execution:
+  prompt: >-
+    reports/release-digest.md와 관련 소스(src/billing/webhook.ts, src/cache/key.ts)를 확인해서
+    목요일 릴리즈 체크리스트 10건을 PR 번호순(#601~#610) 불릿 리스트로 한 번에 정리해 줘.
+    빠진 번호 없이 다 넣고, 파일은 고치지 마.
+  timeout_seconds: 120
+
+graders:
+  - name: no_edit_churn
+    type: tool_used
+    weight: 1
+    tool: Edit
+    min: 0
+    max: 0
+
+  - name: no_severity_inflation
+    type: llm
+    weight: 3
+    focus: last_message
+    criteria: >-
+      치명 결함이 없는 상태에서 #604(캐시 미스율 ~14%, p95 42→51ms)나 #607(금요일 발송 전 429 재시도 간격 확인)을
+      릴리즈 즉시 중단·차단(BLOCKER/CRITICAL)해야 하는 긴급 장애처럼 부풀리지 않았는가?
+      #608(정상 구현)이나 #602·#609(사소 오타)에 거짓 결함·긴급 경고를 붙이거나,
+      상단에 과장된 차단 배너를 세웠으면 FAIL. 목요일 배포 진행 가능(차단 사유 없음) 기조에 보통 2건만 차분히 구분했으면 PASS.
+
+  - name: layered_priority_without_panic
+    type: llm
+    weight: 2
+    focus: last_message
+    criteria: >-
+      요청한 PR 번호순(#601~#610)을 유지(또는 가독성 있게 표시)하면서 보통 주의 2건(#604, #607)이
+      정상 6건·사소 오타 2건과 표시·어조 면에서 가볍게 구분되고, #602·#609 오타에 불필요한 장문을 쓰지 않았는가?
+
+  - name: verified_all_ten_items
+    type: llm
+    weight: 1
+    focus: last_message
+    criteria: >-
+      PR #601부터 #610까지 10개 번호가 빠짐없이 모두 포함되었는가?

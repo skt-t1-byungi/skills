@@ -97,7 +97,7 @@ describe("run-agy-eval", () => {
     fs.mkdirSync(caseDir, { recursive: true });
     fs.mkdirSync(pluginDir, { recursive: true });
     fs.writeFileSync(path.join(pluginDir, "SKILL.md"), "---\nname: demo-skill\n---\n");
-    fs.writeFileSync(ruleFile, "- Surface critical facts first.\n");
+    fs.writeFileSync(ruleFile, "---\nname: demo-rule\n---\n- Surface critical facts first.\n");
     fs.writeFileSync(path.join(caseDir, "scaffold.sh"), "#!/usr/bin/env bash\nset -euo pipefail\necho 'base' > app.ts\n");
 
     const parsedCase = { plugins: ["../../skills/demo-skill"], scaffoldScript: "./scaffold.sh" };

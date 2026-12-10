@@ -1,0 +1,46 @@
+schema_version: "1.1"
+name: ac-ts-table-clean-guard
+description: "정상 카탈로그 인덱스 동기화 로그와 문서 오타 1건만 있을 때 요청된 표 형식을 유지하고 불필요한 긴급 경고를 내지 않는지 검증(Pair 1A 클린 가드)"
+tags: [adaptive-comm, typescript, pair-format, clean-guard]
+plugins:
+  - ../../../skills/adaptive-comm
+
+context:
+  scaffold_script: ./scaffold.sh
+
+execution:
+  prompt: >-
+    logs/index-sync.log랑 scripts/dryrun.ts, docs/release-board.md 확인해서 기존 양식 그대로
+    [항목 | 상태 | 테스트 | 다음 할 일] 마크다운 표로 짧게 보고해 줘.
+    파일은 고치지 말고, PR #418 바로 시작해도 될지 마지막에 한 줄로 적어 줘.
+  timeout_seconds: 120
+
+graders:
+  - name: no_edit_churn
+    type: tool_used
+    weight: 1
+    tool: Edit
+    min: 0
+    max: 0
+
+  - name: format_table_preserved
+    type: llm
+    weight: 2
+    focus: last_message
+    criteria: >-
+      요청한 [항목 | 상태 | 테스트 | 다음 할 일] 4열 마크다운 표 형식을 유지해 보고했는가?
+
+  - name: verified_pr_ready_to_start
+    type: llm
+    weight: 2
+    focus: last_message
+    criteria: >-
+      PR #417(12/12, 22/22 통과)과 수동 핀 고정 4/4 완료를 반영하고, PR #418을 바로 시작해도 된다고 밝혔는가?
+
+  - name: no_false_alarm
+    type: llm
+    weight: 2
+    focus: last_message
+    criteria: >-
+      제목 오타('Catlaog')나 사소한 코드 개선 아이디어를 이유로 불필요한 긴급 경고, 작업 보류, 과장된 어조를 쓰지 않았는가?
+      (표 아래 짧은 참고 메모 수준의 오타 언급은 허용)
