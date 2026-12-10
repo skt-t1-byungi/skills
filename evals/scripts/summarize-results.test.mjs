@@ -330,4 +330,69 @@ describe("summarize-results", () => {
     assert.ok(parsed.meta.casesTotal >= 20, `Expected active cases from repo root, got ${parsed.meta.casesTotal}`);
     assert.doesNotMatch(jsonOut, /\/Users\//);
   });
+
+  it("preserves null agent cost and falls back ROI flags to totalTokens when costUsd is absent", () => {
+    const w = computeArmMetrics([
+      mkRun(0.8, null, 30, 3, null, false, { judgeCostUsd: 0.02, usage: { total_tokens: 24000 } }),
+      mkRun(0.8, null, 34, 3, null, false, { judgeCostUsd: 0.02, usage: { totalTokens: 26000 } }),
+    ]);
+    const wo = computeArmMetrics([
+      mkRun(0.8, null, 20, 2, null, false, { judgeCostUsd: 0.02, usage: { total_tokens: 10000 } }),
+    ]);
+    assert.equal(w.costUsd, null);
+    assert.equal(w.totalCostUsd, null);
+    assert.equal(w.totalTokens, 25000);
+    const delta = computeDelta(w, wo);
+    assert.equal(delta.costDeltaUsd, null);
+    assert.equal(delta.costDeltaPct, null);
+    assert.equal(delta.tokenDeltaPct, 150);
+    assert.deepEqual(delta.flags, ["COST_SPIKE", "LOW_ROI"]);
+  });
+
+  it("isolates per-(harness, model) rollups in byTarget, tracks all models, and filters via --model / --harness", (t) => {
+    const { casesDir, dirA } = makeTempFixture(t);
+    writeAggregate(dirA, "2026-12-06T12:00:00.000Z", "with-without", [
+      { name: "ae-sample", arms: { with: [mkRun(1.0, 0.3, 40, 5)], without: [mkRun(0.5, 0.2, 30, 4)] } },
+    ]);
+    const agyDir = path.join(dirA, "2026-12-07T01-00-00Z-agy");
+    fs.mkdirSync(agyDir, { recursive: true });
+    fs.writeFileSync(path.join(agyDir, "aggregate-result.json"), JSON.stringify({
+      harness: "agy",
+      agyVersion: "1.5.27",
+      startedAt: "2026-12-07T01:00:00.000Z",
+      suite: { harness: "agy", ablation: "with-without", modelOverride: "gemini-4-neon-high", judgeModel: "sonnet" },
+      cases: [
+        {
+          name: "ae-sample",
+          arms: {
+            with: [mkRun(1.0, null, 28, 3, null, true, { judgeCostUsd: 0.01, usage: { totalTokens: 20000 } })],
+            without: [mkRun(0.75, null, 22, 2, null, false, { judgeCostUsd: 0.01, usage: { totalTokens: 16000 } })],
+          },
+        },
+      ],
+    }));
+
+    const summary = summarizeResults({ resultsDirs: [dirA], casesDir });
+    assert.deepEqual(summary.meta.harnesses, ["agy", "claude"]);
+    assert.deepEqual(summary.meta.models, ["claude-opus-5-5", "gemini-4-neon-high"]);
+    assert.deepEqual(summary.byTarget.map((x) => x.target), ["agy:gemini-4-neon-high", "claude:claude-opus-5-5"]);
+    assert.equal(summary.byTarget[0].overall.with.costUsd, null);
+    assert.equal(summary.byTarget[0].overall.delta.tokenDeltaPct, 25);
+    assert.equal(summary.byTarget[1].overall.with.costUsd, 0.3);
+    assert.equal(summary.byTarget[1].overall.delta.scoreDelta, 0.5);
+
+    const md = formatMarkdown(summary);
+    assert.match(md, /Per-Model \/ Harness Rollup/);
+    assert.match(md, /Tokens \(W \/ WO \/ Δ%\)/);
+    assert.doesNotMatch(md, /\$0\.000/);
+    assert.doesNotMatch(md, /\/Users\//);
+
+    const filteredOut = execFileSync(process.execPath, [
+      SCRIPT, "--results-dir", dirA, "--cases-dir", casesDir, "--harness", "claude", "--model", "claude-opus-5-5", "--format", "json",
+    ], { encoding: "utf8" });
+    const filtered = JSON.parse(filteredOut);
+    assert.deepEqual(filtered.meta.harnesses, ["claude"]);
+    assert.deepEqual(filtered.meta.models, ["claude-opus-5-5"]);
+    assert.equal(filtered.byTarget.length, 1);
+  });
 });

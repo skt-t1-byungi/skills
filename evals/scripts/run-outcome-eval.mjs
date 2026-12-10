@@ -165,6 +165,7 @@ export const formatVerifyReport = (res) => sanitizeText([
 
 export function formatOutcomeReport(report) {
   const cell = (o) => (o?.executed ? `${fmtPct(o.passRate)} (${o.passed}/${o.executed})` : "[미확인]");
+  const fmtUsd = (v) => (isNum(v) ? `\$${v.toFixed(3)}` : "-");
   const lines = [
     ...mdTable("Primary Gate — Hidden Outcome Oracle Pass Rate", ["Case", "Lang", "With (pass/n)", "Without (pass/n)", "Outcome Δ", "Process≠Outcome Gaps"], [
       ...report.cases.map((c) => [`\`${c.name}\``, c.kind, cell(c.with?.outcome), cell(c.without?.outcome), fmtDelta(c.outcomeDelta), (c.with?.outcome.gapCount ?? 0) + (c.without?.outcome.gapCount ?? 0)]),
@@ -172,7 +173,7 @@ export function formatOutcomeReport(report) {
     ]),
     "",
     ...mdTable("Secondary Diagnostic — Behavioral Process Score, Cost & Latency", ["Case", "Process Score (W / WO)", "Cost USD (W / WO)", "Duration s (W / WO)"],
-      report.cases.map((c) => [`\`${c.name}\``, `${fmtNum(c.with?.process.score)} / ${fmtNum(c.without?.process.score)}`, `\$${fmtNum(c.with?.process.costUsd, 3)} / \$${fmtNum(c.without?.process.costUsd, 3)}`, `${fmtNum(c.with?.process.durationSeconds, 1)} / ${fmtNum(c.without?.process.durationSeconds, 1)}`])),
+      report.cases.map((c) => [`\`${c.name}\``, `${fmtNum(c.with?.process.score)} / ${fmtNum(c.without?.process.score)}`, `${fmtUsd(c.with?.process.costUsd)} / ${fmtUsd(c.without?.process.costUsd)}`, `${fmtNum(c.with?.process.durationSeconds, 1)} / ${fmtNum(c.without?.process.durationSeconds, 1)}`])),
   ];
   if (report.gaps.length) lines.push("", "## Process ≠ Outcome Divergences (Behavioral Score = 1.00, Hidden Oracle FAILED)", "", ...report.gaps.map((g) => `- \`${g.caseName}\` [\`${g.arm}\` #${g.runIndex}]: process=${g.processScore.toFixed(2)}, oracle=FAIL`));
   return sanitizeText(lines.join("\n"));

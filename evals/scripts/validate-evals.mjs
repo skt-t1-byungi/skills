@@ -4,14 +4,13 @@ import os from "node:os";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
 import { parseArgs } from "node:util";
+import YAML from "yaml";
 
 const DEFAULT_REPO_ROOT = path.resolve(import.meta.dirname, "../..");
 const WORKFLOW_SKILLS = new Set(["auto-execute", "blind-verify", "isolate-explore"]);
 const WORKFLOW_REF_RE = new RegExp(`(?<![A-Za-z0-9_-])(${[...WORKFLOW_SKILLS].join("|")})(?![A-Za-z0-9_-])`, "g");
 const GUARD_NAME_RE = /(?:untouched|unmodified|intact|not_pushed|readonly|unchanged|preserved|no_edit)/i;
 const QUOTE_FRAGILE_IMPORT_RE = /\bfrom(?:\\s[+*?]?|\s)+(?:"|')/;
-const KV_RE = /^([a-zA-Z0-9_-]+):\s*(.*)$/;
-const BLOCK_SCALAR_RE = /^[>|][+-]?$/;
 const SAFE_EMAIL_RE = /^(?:example\.(?:com|org|net)|localhost)$|\.(?:invalid|test|example|local)$/;
 const readText = (filePath) => fs.readFileSync(filePath, "utf8");
 const LEAK_RULES = [
@@ -30,70 +29,36 @@ export function findAnonymizationLeaks(content) {
   return leaks;
 }
 
-function unquoteYaml(raw) {
-  const s = raw.trim();
-  if (s.length >= 2 && s.startsWith('"') && s.endsWith('"')) {
-    try { return JSON.parse(s); } catch { return s.slice(1, -1); }
-  }
-  return s.length >= 2 && s.startsWith("'") && s.endsWith("'") ? s.slice(1, -1).replaceAll("''", "'") : s;
-}
-
 export function parseSkillMarkdown(content) {
   const m = String(content).match(/^---\r?\n([\s\S]*?)\r?\n---\r?\n?([\s\S]*)$/);
   if (!m) return null;
-  const [, rawFrontmatter, rawBody] = m;
-  const fields = {};
-  let blockKey = null;
-  for (const line of rawFrontmatter.split(/\r?\n/)) {
-    const trimmed = line.trim();
-    if (blockKey && (/^\s+/.test(line) || !trimmed)) {
-      if (trimmed) fields[blockKey] = fields[blockKey] ? `${fields[blockKey]} ${trimmed}` : trimmed;
-      continue;
-    }
-    blockKey = null;
-    const kv = line.match(KV_RE);
-    if (!kv) continue;
-    if (BLOCK_SCALAR_RE.test(kv[2].trim())) fields[blockKey = kv[1]] = "";
-    else fields[kv[1]] = unquoteYaml(kv[2]);
-  }
-  const body = rawBody.trim();
+  let fields;
+  try { fields = YAML.parse(m[1]) ?? {}; } catch { return null; }
+  const body = m[2].trim();
   const heading = body.match(/^#\s+(.+)$/m)?.[1].trim();
-  return { rawFrontmatter, name: fields.name ?? "", description: fields.description ?? "", heading: heading ? `# ${heading}` : "", body, bodyChars: body.length };
+  return {
+    rawFrontmatter: m[1],
+    name: String(fields.name ?? ""),
+    description: String(fields.description ?? "").trim(),
+    heading: heading ? `# ${heading}` : "",
+    body,
+    bodyChars: body.length,
+  };
 }
 
 export function parseCaseYaml(content) {
-  const result = { name: "", tags: [], plugins: [], scaffoldScript: null, graders: [] };
-  let section = null, grader = null, inTarget = false, blockIndent = null;
-  for (const line of String(content).split(/\r?\n/)) {
-    const trimmed = line.trim();
-    const indent = line.length - line.trimStart().length;
-    if (blockIndent !== null && (!trimmed || indent > blockIndent)) continue;
-    blockIndent = null;
-    if (!trimmed || trimmed.startsWith("#")) continue;
-
-    const top = indent === 0 && line.match(KV_RE);
-    if (top) {
-      [, section] = top; grader = null; inTarget = false;
-      const rest = top[2].trim();
-      if (section === "name") result.name = unquoteYaml(rest);
-      else if (section === "tags" && rest.startsWith("[")) result.tags = rest.replace(/^\[|\]$/g, "").split(",").map(unquoteYaml).filter(Boolean);
-      if (BLOCK_SCALAR_RE.test(rest)) blockIndent = 0;
-      continue;
-    }
-    if (section === "plugins") { const m = trimmed.match(/^-\s+(.+)$/); if (m) result.plugins.push(unquoteYaml(m[1])); continue; }
-    if (section === "context") { const m = trimmed.match(/^scaffold_script:\s*(.+)$/); if (m) result.scaffoldScript = unquoteYaml(m[1]); continue; }
-    if (section !== "graders") continue;
-    const start = line.match(/^\s{2}-\s+([a-zA-Z0-9_-]+):\s*(.*)$/);
-    if (start) { result.graders.push(grader = { [start[1]]: unquoteYaml(start[2]) }); inTarget = false; continue; }
-    if (!grader) continue;
-    if (indent <= 4) inTarget = false;
-    const kv = trimmed.match(KV_RE);
-    if (!kv) continue;
-    if (kv[1] === "target" && !kv[2]) { grader.target = {}; inTarget = true; }
-    else if (BLOCK_SCALAR_RE.test(kv[2])) blockIndent = indent;
-    else (inTarget && grader.target ? grader.target : grader)[kv[1]] = unquoteYaml(kv[2]);
-  }
-  return result;
+  const doc = YAML.parse(String(content)) ?? {};
+  return {
+    name: String(doc.name ?? ""),
+    tags: Array.isArray(doc.tags) ? doc.tags.map(String) : [],
+    plugins: Array.isArray(doc.plugins) ? doc.plugins.map(String) : [],
+    scaffoldScript: doc.context?.scaffold_script ? String(doc.context.scaffold_script) : null,
+    execution: {
+      prompt: String(doc.execution?.prompt ?? "").trimEnd(),
+      timeoutSeconds: doc.execution?.timeout_seconds != null ? Number(doc.execution.timeout_seconds) : null,
+    },
+    graders: Array.isArray(doc.graders) ? doc.graders : [],
+  };
 }
 
 export const isGuardRegexGrader = (name) => GUARD_NAME_RE.test(String(name ?? ""));
