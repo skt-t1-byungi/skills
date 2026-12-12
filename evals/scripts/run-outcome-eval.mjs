@@ -56,7 +56,21 @@ export const runOracleInWorkspace = (workspaceDir, oracle) => withTempDir("outco
   const cleanEnv = { PATH: process.env.PATH, HOME: workCopy, LANG: "en_US.UTF-8" };
   const [cmd, args, env] = (ORACLE_SPECS.find((s) => s.kind === oracle.kind) ?? ORACLE_SPECS[1]).run(oracle.targetRel, workCopy, cleanEnv);
   const res = spawnSync(cmd, args, { cwd: workCopy, env, encoding: "utf8", timeout: 60000 });
-  return { passed: res.error || res.status === null ? null : res.status === 0, exitCode: res.status, durationMs: Date.now() - started, output: sanitizeText(`${res.stdout ?? ""}${res.stderr ?? ""}`.trim()) };
+  const results = [res];
+  // Node strips type-only imports. An existing caller can stop compiling
+  // even when all runtime examples still pass.
+  if (oracle.caseName === "lc-ts-cli-compat-preserve") {
+    const modules = path.resolve(import.meta.dirname, "../node_modules");
+    results.push(spawnSync(process.execPath, ["--permission", "--allow-fs-read=.", "--allow-fs-read=" + modules,
+      path.join(modules, "typescript/bin/tsc"), "--noEmit", "--allowImportingTsExtensions",
+      "--module", "nodenext", "--target", "es2022", "--skipLibCheck", "--typeRoots", path.join(modules, "@types"),
+      "--types", "node", "src/runner.ts"], { cwd: workCopy, env: cleanEnv, encoding: "utf8", timeout: 60000 }));
+  }
+  const failed = results.find(r => r.status !== null && r.status !== 0);
+  const error = results.some(r => r.error || r.status === null);
+  return { passed: failed ? false : error ? null : true, exitCode: failed?.status ?? (error ? null : 0),
+    durationMs: Date.now() - started,
+    output: sanitizeText(results.map(r => `${r.stdout ?? ""}${r.stderr ?? ""}`.trim()).join("\n").trim()) };
 });
 
 // The five implementation cases have a public suite and a hidden contract.

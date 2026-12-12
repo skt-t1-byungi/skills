@@ -47,18 +47,19 @@ const normPath = (p, base) => {
   return path.join(cur, ...tail);
 };
 
-export function parseAgyStream(ndjson, { exitCode = 0, stderr = "", durationSeconds = 0, homeDir = os.homedir(), cwd = null } = {}) {
+export function parseAgyStream(ndjson, { exitCode = 0, stderr = "", durationSeconds = 0, homeDir = os.homedir(), cwd = null, model } = {}) {
   const toolCounts = {}, rawTools = {}, globalSkillReads = [], subagentSteps = new Set();
   const globalPrefixes = homeDir ? GLOBAL_SKILL_ROOTS.map((r) => `${path.resolve(homeDir, r)}${path.sep}`) : [];
   const cwdPrefix = cwd ? `${normPath(cwd)}${path.sep}` : null;
   const inc = (obj, k, n = 1) => { obj[k] = (obj[k] ?? 0) + n; };
-  let result = null;
+  let result = null, actualModel = null, truncated = false;
 
   for (const rawLine of String(ndjson ?? "").split(/\r?\n/)) {
     const line = rawLine.trim();
     if (!line.startsWith("{")) continue;
     let ev;
-    try { ev = JSON.parse(line); } catch { continue; }
+    try { ev = JSON.parse(line); } catch { if (actualModel || result) truncated = true; continue; }
+    if (ev.event === "init") actualModel = ev.init?.model ?? null;
     if (ev.event === "result") { result = ev.result ?? ev; continue; }
     const su = ev.event === "step_update" && ev.step_update?.state === "DONE" ? ev.step_update : null;
     if (!su) continue;
@@ -84,16 +85,19 @@ export function parseAgyStream(ndjson, { exitCode = 0, stderr = "", durationSeco
   }
 
   const trimmedErr = String(stderr ?? "").trim();
-  const status = result ? String(result.status ?? (exitCode === 0 ? "SUCCESS" : "ERROR")) : "HARNESS_ERROR";
-  const rawError = result
-    ? result.error ?? (status !== "SUCCESS" ? trimmedErr || `agy status=${status}` : null)
-    : trimmedErr || `agy exited with code ${exitCode} without a result event`;
-  const ok = Boolean(result && exitCode === 0 && status === "SUCCESS" && !rawError);
-  const isQuotaError = !ok && QUOTA_ERROR_RE.test(`${rawError ?? ""}\n${trimmedErr}`);
+  const status = result?.status;
+  const missing = !result || !status || truncated || typeof result.response !== "string" || !result.response.trim() ||
+    !Number.isSafeInteger(result.usage?.total_tokens ?? result.usage?.totalTokens) ||
+    (result.usage?.total_tokens ?? result.usage?.totalTokens) < 0;
+  const rawError = result?.error || (status === "ERROR" || exitCode !== 0 ? trimmedErr || `agy status=${status} exit=${exitCode}` : "");
+  const isQuotaError = QUOTA_ERROR_RE.test(`${rawError}\n${trimmedErr}`);
+  const errorKind = isQuotaError ? "quota_exceeded" : /print timeout/i.test(rawError) ? "timeout"
+    : model && actualModel && actualModel !== model ? "model_mismatch"
+    : status === "ERROR" ? "agent_error" : rawError || missing || status !== "SUCCESS" ? "harness_error"
+    : model && !actualModel ? "unverified_model" : null;
   return {
-    ok, isQuotaError, costUsd: null, toolCounts, rawTools, globalSkillReads,
-    errorKind: ok ? null : isQuotaError ? "quota_exceeded" : result ? "agent_error" : "harness_error",
-    error: rawError ? sanitizeText(String(rawError)) : null,
+    ok: !errorKind, isQuotaError, costUsd: null, toolCounts, rawTools, globalSkillReads,
+    errorKind, error: errorKind ? sanitizeText(String(rawError || errorKind)) : null,
     response: result ? String(result.response ?? "") : "",
     turns: result ? Number(result.num_turns ?? 1) : 0,
     durationSeconds: typeof result?.duration_seconds === "number" ? result.duration_seconds : durationSeconds,
@@ -162,7 +166,7 @@ const runCmd = (cmd, args, cwd, timeout = 0, env = process.env) => new Promise((
 export async function runAgyAgent({ prompt, model, cwd, timeoutSec = 150, sandbox = true, tracePath = null, agyHome }) {
   const res = await runCmd("agy", buildAgyArgs({ prompt, model, timeoutSec, sandbox }), cwd, 0, agyHome ? { ...process.env, HOME: agyHome } : process.env);
   if (tracePath) { fs.mkdirSync(path.dirname(tracePath), { recursive: true }); fs.writeFileSync(tracePath, res.stdout, "utf8"); }
-  const parsed = parseAgyStream(res.stdout, { ...res, cwd, homeDir: agyHome });
+  const parsed = parseAgyStream(res.stdout, { ...res, cwd, model, homeDir: agyHome });
   const evidence = traceEvidence("agy", res.stdout);
   parsed.toolCounts.Agent = evidence.agentStarts;
   return { ...parsed, ...evidence };
@@ -281,7 +285,7 @@ export async function runSuite(opts) {
       const contaminated = arm === "without" ? globalSkillNames.filter((s) => targetSkills.has(s)) : [];
       let error = execRes.error ?? (contaminated.length && !opts.allowGlobalSkills ? `without arm read global skill(s): ${contaminated.join(", ")}` : null);
 
-      const outcome = !error ? measureOutcome(staged.cwd, oracles.get(c.name)) : null;
+      const outcome = !error || execRes.errorKind === "timeout" ? measureOutcome(staged.cwd, oracles.get(c.name)) : null;
       let score = null, passed = null, graders = [], judgeCostUsd = 0, violations = [], judgeCalls = 0;
       let errorKind = execRes.errorKind ?? (error ? "global_skill_contamination" : null);
       if (!error) {
@@ -315,6 +319,12 @@ export async function runSuite(opts) {
       };
       process.stderr.write(`[${number}/${totalRuns}] ${c.name} | ${arm.padEnd(7)} #${runIndex} | ${error ? `ERR(${run.errorKind})` : passed == null ? "UNKNOWN" : passed ? "PASS" : `FAIL(${score?.toFixed(2) ?? "unknown"})`} | ${run.durationSeconds}s | tok=${runTokens}\n`);
       return run;
+    } catch (err) {
+      // Preserve completed attempts and let already running jobs settle. A
+      // failed preflight must prevent any queued jobs from starting.
+      abortReason ??= "harness_error";
+      return { startedAt: runStarted, score: null, passed: null, graders: [], errorKind: "harness_error",
+        error: sanitizeText(String(err?.message ?? err)), ...(opts.keepTemp ? { tracePath } : {}) };
     } finally {
       if (!opts.keepTemp) fs.rmSync(runRoot, { recursive: true, force: true });
     }

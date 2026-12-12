@@ -9,23 +9,31 @@ import { discoverOracles, measureOutcome, resolveRunWorkspace, withUnsealedRunRo
 
 type Grader = Parameters<typeof gradeExecution>[0][number] & { judgeVotes?: boolean[] };
 type NativeRun = { tracePath?: string, costUsd?: number, judgeCostUsd?: number, error?: string,
-  skippedPaidGraders?: boolean, graders: Grader[], score?: number, passed?: boolean };
+  skippedPaidGraders?: boolean, changedFiles?: Record<string,string[]>, graders: Grader[], score?: number, passed?: boolean };
 
 export function normalizeRun(run: NativeRun, trace: string, outcome: ReturnType<typeof measureOutcome>, model?: string) {
   const evidence = traceEvidence("claude", trace);
-  const events = trace.trim().split("\n").filter(Boolean).map(line => JSON.parse(line));
+  const events = [];
+  let malformed = false;
+  for (const line of trace.trim().split("\n").filter(Boolean)) {
+    try {
+      const event = JSON.parse(line);
+      if (typeof event?.type === "string") events.push(event);
+      else malformed = true;
+    } catch { malformed = true; }
+  }
   const last = events.findLast(e => e.type === "result" && !e.parent_tool_use_id);
   const usage = last?.usage;
   const tokens = [usage?.input_tokens, usage?.output_tokens, usage?.cache_creation_input_tokens ?? 0, usage?.cache_read_input_tokens ?? 0];
   const graders = gradeExecution(run.graders.map(g => {
-    if (g.name === "skill_fired") return { ...g, scored: false, withOnly: true };
-    if (g.judgeVotes && (!g.judgeVotes.length || !g.judgeVotes.every(v => typeof v === "boolean"))) {
+    if (/^(skill_fired|both_skills_fired|no_skill_overtrigger)$/.test(g.name)) return { ...g, scored: false, withOnly: true };
+    if (g.judgeVotes && (!Array.isArray(g.judgeVotes) || !g.judgeVotes.length || !g.judgeVotes.every(v => typeof v === "boolean"))) {
       return { ...g, errorKind: "judge_error", scored: false, passed: null };
     }
     return g;
   }), evidence.commands);
-  const assessment = assess(graders, outcome);
-  const errorKind = run.error || !last || last.is_error ? "harness_error"
+  const assessment = assess(graders, outcome, run.changedFiles);
+  const errorKind = run.error || malformed || !last || last.is_error ? "harness_error"
     : !evidence.actualModel ? "unverified_model" : model && model !== evidence.actualModel ? "model_mismatch"
     : run.skippedPaidGraders ? "unscored" : assessment.errorKind;
   return {

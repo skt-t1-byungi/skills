@@ -85,8 +85,9 @@ export function computeArmMetrics(runs, protocol) {
   const list = Array.isArray(runs) ? runs : [];
   const eligible = list.filter((r) => !EXCLUDED_ERRORS.has(r?.errorKind));
   const valid = eligible.filter((r) => r && !r.error && !r.errorKind && isNum(r.score));
-  const tested = list.filter((r) => typeof r?.outcome?.passed === "boolean");
-  const passed = tested.filter((r) => r.outcome.passed).length;
+  const hidden = (r) => r?.outcome && "hiddenPassed" in r.outcome ? r.outcome.hiddenPassed : r?.outcome?.passed;
+  const tested = list.filter(r => typeof hidden(r) === "boolean");
+  const passed = tested.filter(hidden).length;
   const totalRuns = list.length, erroredRuns = totalRuns - valid.length;
   const avg = (fn) => mean(valid.map(fn));
   const sumScore = valid.reduce((s, r) => s + r.score, 0);

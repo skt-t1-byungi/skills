@@ -22,7 +22,7 @@ export function testsExecuted(commands: Command[] | null | undefined): boolean |
     const start = line.slice(cd?.[0].length ?? 0);
     if (!/^(?:[\w./-]+\/)?(?:node\s+--test|go\s+test|(?:npm|pnpm|yarn)\s+(?:run\s+)?test)(?=\s|$)/.test(start)) continue;
     if (exitCode == null || exitCode === 126 || exitCode === 127 || (cd && exitCode !== 0)
-        || /(?:^|\s)(?:--help|--dry-run)(?:\s|$)|(?:^|[^&])&\s*$/.test(start)) unknown = true;
+        || /(?:^|\s)(?:-h|--help|--dry-run)(?:\s|$)|(?:^|[^&])&\s*$/.test(start)) unknown = true;
     else return true;
   }
   return unknown ? null : false;

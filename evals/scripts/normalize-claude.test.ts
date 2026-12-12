@@ -30,3 +30,21 @@ test("incomplete or wrong-model traces do not contribute scores", () => {
   assert.equal(normalizeRun(run,trace.split("\n")[0],null).score,null);
   assert.equal(normalizeRun({ ...run, skippedPaidGraders:true },trace,null).score,null);
 });
+
+test("a malformed vote or interrupted log cannot become a pass", () => {
+  assert.equal(normalizeRun(run,trace + "\n{",null).errorKind,"harness_error");
+  const grade = (passed: unknown) => normalizeRun({
+    graders: [{ name: "contract", passed: passed as boolean }],
+  },trace,null);
+  assert.equal(grade("false").score,null);
+  assert.equal(grade(null).score,null);
+});
+
+test("checks workspace changes and consistently excludes Skill tool indicators", () => {
+  const r = normalizeRun({ changedFiles: { modified: ["a.ts"] }, graders: [
+    { name: "no_edit_tool", passed:true }, { name: "no_skill_overtrigger", passed:false },
+  ] },trace,null);
+  assert.deepEqual(r.violations,["workspace_changed"]);
+  assert.equal(r.passed,false);
+  assert.equal(r.score,1);
+});

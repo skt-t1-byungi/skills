@@ -134,3 +134,10 @@ it("only assigns reads to file headers returned from a brace expansion", () => {
   }), message, end));
   assert.deepEqual(r.skillReads, ["lean-code"]);
 });
+
+it("does not confuse testing a path with reading a skill", () => {
+  const r = parseCodexStream(jsonl(begin, completed("run", "command_execution", {
+    command: "cat package.json; test -f .agents/skills/lean-code/SKILL.md", aggregated_output: "{}", exit_code: 0,
+  }), message, end));
+  assert.deepEqual(r.skillReads, []);
+});
