@@ -48,13 +48,13 @@ cat <<'HTML' > receipt.html
         <span class="amount">240,000원</span>
       </div>
       <p class="meta">2026-12-06 07:30 · 승인 #49210</p>
+      <div class="actions">
+        <button id="toggle-detail" class="btn btn-ghost" type="button" aria-expanded="false" aria-controls="details">상세 보기</button>
+      </div>
       <div id="details" class="details" data-open="false" inert>
         <div class="details-inner">
           <p class="meta">결제 수단: 법인카드 ****-1234 · 부가세 포함</p>
         </div>
-      </div>
-      <div class="actions">
-        <button id="toggle-detail" class="btn btn-ghost" type="button" aria-expanded="false" aria-controls="details">상세 보기</button>
       </div>
     </article>
   </main>

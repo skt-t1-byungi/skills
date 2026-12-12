@@ -364,14 +364,16 @@ describe("versioned experiments", () => {
     },
   });
 
-  it("moves methods to convention only for v2", () => {
+  it("classifies methods as conventions in v2 and v3", () => {
     for (const name of ["collapsed_into_index_ts", "uses_ts_type_derivation", "index_defines_parser", "proposed_library_replacement"]) {
       const runs = [{ score: 1, graders: [mkGrader(name, true)] }];
       assert.equal(computeArmMetrics(runs).qualityScore, 1);
-      assert.equal(computeArmMetrics(runs, "v2").conventionScore, 1);
-      assert.equal(computeArmMetrics(runs, "v2").qualityScore, null);
+      for (const protocol of ["v2", "v3"]) {
+        assert.equal(computeArmMetrics(runs, protocol).conventionScore, 1);
+        assert.equal(computeArmMetrics(runs, protocol).qualityScore, null);
+      }
     }
-    for (const name of ["tests_executed", "shell_invoked", "edge_compat_reported"]) {
+    for (const name of ["tests_executed", "shell_invoked", "edge_compat_reported", "independent_verify_after_change"]) {
       assert.equal(classifyGraderAxis(name, { strict: true }), "convention");
     }
     assert.equal(classifyGraderAxis("edge_compat_preserved", { strict: true }), "quality");

@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { reviewCompleted } from "./trace-evidence.ts";
 import { parseCodexStream, runCodexAgent, completedChildren } from "./codex-agent.ts";
 
 const jsonl = (...events: unknown[]) => events.map(event => JSON.stringify(event)).join("\n");
@@ -140,4 +141,20 @@ it("does not confuse testing a path with reading a skill", () => {
     command: "cat package.json; test -f .agents/skills/lean-code/SKILL.md", aggregated_output: "{}", exit_code: 0,
   }), message, end));
   assert.deepEqual(r.skillReads, []);
+});
+
+it("Codex requires matching completions from workers launched after the final source edit", () => {
+  const edit = (id: string, path: string) => completed(id, "file_change", {
+    changes: [{ kind: "update", path }], status: "completed",
+  });
+  const first = edit("first", "src/order.ts");
+  const after = edit("after", "src/order.ts");
+  const review = (...items: object[]) => parseCodexStream(jsonl(begin, first, ...items, message, end)).reviewIds;
+  assert.deepEqual(review(spawn, after), []);
+  const started = { type: "item.started", item: { id: "spawn", type: "collab_tool_call", tool: "spawn_agent" } };
+  assert.deepEqual(review(started, after, spawn), []);
+  const ids = review(spawn, edit("t", "test/order.test.ts"));
+  assert.equal(reviewCompleted(ids, new Set(["a", "unrelated"])), null);
+  assert.equal(reviewCompleted(ids, new Set(["a", "b"])), true);
+  assert.equal(reviewCompleted(review(spawn, after), new Set(["a", "b"])), false);
 });

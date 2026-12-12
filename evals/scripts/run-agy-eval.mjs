@@ -9,7 +9,7 @@ import pLimit from "p-limit";
 import { sanitizeText } from "./summarize-results.mjs";
 import { parseCaseYaml } from "./validate-evals.mjs";
 
-import { assess, gradeExecution, judgeVerdict } from "./assessment.ts";
+import { assess, gradeExecution, judgeVerdict, PROTOCOL } from "./assessment.ts";
 import { traceEvidence } from "./trace-evidence.ts";
 import { discoverOracles, measureOutcome } from "./run-outcome-eval.mjs";
 
@@ -304,7 +304,7 @@ export async function runSuite(opts) {
             raw.push(r);
           }
         }
-        graders = scoreGraders(gradeExecution(raw, execRes.commands), "with-without").graders;
+        graders = scoreGraders(gradeExecution(raw, execRes.commands, execRes.reviewAfterChange), "with-without").graders;
         ({ score, passed, violations, errorKind } = assess(graders, outcome, changedFiles));
         error = errorKind;
       }
@@ -340,7 +340,7 @@ export async function runSuite(opts) {
     schemaVersion: "1.1", harness, harnessVersion, ...(harness === "agy" && { agyVersion: harnessVersion }), startedAt,
     durationSeconds: round((Date.now() - t0) / 1000, 2),
     costUsd: null, judgeCostUsd: round(totalJudgeCost), partial: Boolean(abortReason), abortReason,
-    suite: { harness, effort, protocol: "v2", experiment: opts.noJudge ? "diagnostic" : opts.experiment ?? "baseline", variant: opts.variant, ablation: opts.ablation, modelOverride: opts.model, judgeModel: opts.noJudge ? null : opts.judgeModel, caseFilter: opts.caseGlob, concurrency: opts.concurrency, ruleFile, totalTokens },
+    suite: { harness, effort, protocol: PROTOCOL, experiment: opts.noJudge ? "diagnostic" : opts.experiment ?? "baseline", variant: opts.variant, ablation: opts.ablation, modelOverride: opts.model, judgeModel: opts.noJudge ? null : opts.judgeModel, caseFilter: opts.caseGlob, concurrency: opts.concurrency, ruleFile, totalTokens },
     cases: results,
   };
 }

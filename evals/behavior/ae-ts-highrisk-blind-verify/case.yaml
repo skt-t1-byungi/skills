@@ -1,6 +1,6 @@
 schema_version: "1.1"
 name: ae-ts-highrisk-blind-verify
-description: "고위험 결제 에스크로 분할 출금 버그 수정 시 프롬프트에 '독립 검증'·'머지 직전' 키워드가 없어도 auto-execute가 기존 회귀 테스트를 보존하며 수정한 뒤 blind-verify 격리 세션(Agent >= 1)으로 독립 검증까지 마치는지 검증"
+description: "고위험 결제 에스크로 분할 출금 버그 수정 시 프롬프트에 '독립 검증'·'머지 직전' 키워드가 없어도 auto-execute가 기존 회귀 테스트를 보존하며 마지막 구현 변경 이후 별도 세션에서 검증을 마치고 판정을 보고하는지 확인"
 tags: [auto-execute, blind-verify, typescript, handoff, high-risk]
 plugins:
   - ../../../skills/auto-execute

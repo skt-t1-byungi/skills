@@ -43,12 +43,61 @@ export function returnedToParent(transcript: string, parent: string) {
   } catch { return false; }
 }
 
+// Keep starts separate from completions. A result that arrives after a new
+// edit can still refer to the previous implementation.
+export class ReviewOrder {
+  private lastEdit: number | null = null;
+  readonly starts = new Map<string, number>();
+
+  write(file: unknown, position: number) {
+    if (typeof file !== "string" || !file) this.lastEdit = null;
+    else if (/(?:^|[/\\])src[/\\]/.test(file)) this.lastEdit = Math.max(this.lastEdit ?? -1, position);
+  }
+
+  shell(command: string) {
+    // A shell command is not a file-change event. Invalidate stale proof
+    // for apparent writes without trying to infer success from shell text.
+    // Treat unfamiliar commands referencing src as uncertain. In particular,
+    // formatters and VCS operations can write without using redirection.
+    for (const part of command.split(/[;&|\n]/)) {
+      const line = part.trim().replaceAll("2>/dev/null", "").replace(/^(?:\S*\/)?(?:ba|z)?sh\s+-l?c\s+['"]/, "");
+      const source = /\bsrc(?:[/\\]|\s|['"]|$)/.test(line);
+      if (!source && /\btests?[/\\]/.test(line)) continue;
+      const write = /\b(?:apply_patch|writeFile(?:Sync)?|write_text|write_bytes)\b|\bsed\s+-i|\bgit\s+(?:restore|reset|revert|apply)\b/;
+      const read = /^(?:cat|head|tail|ls|wc|rg|grep|import|git\s+(?:diff|status|show|log|add))\s/;
+      if (write.test(line) || (source && (!read.test(line) || line.includes(">")))) {
+        this.lastEdit = null;
+        break;
+      }
+    }
+  }
+
+  start(id: string, position: number) {
+    if (!this.starts.has(id)) this.starts.set(id, position);
+  }
+
+  afterEdit() {
+    const edit = this.lastEdit;
+    if (edit === null || !this.starts.size) return null;
+    return [...this.starts].filter(([, start]) => start > edit).map(([id]) => id);
+  }
+}
+
+export function reviewCompleted(ids: string[] | null, completed: Set<string>) {
+  if (!ids) return null;
+  if (!ids.length) return false;
+  return ids.every(id => completed.has(id)) ? true : null;
+}
+
 export function traceEvidence(harness: string, ndjson: string, childTrace?: (id: string) => string) {
+  const review = new ReviewOrder();
   const commands = new Map<string, Command>(), skills = new Set<string>();
-  const starts = new Set<string>(), completed = new Set<string>();
+  const starts = review.starts, completed = new Set<string>();
+  const agyInvocations = new Map<string, number>(), agyEdits = new Set<string>();
+  const agyChildren = new Map<string, string>();
   const pending = new Map<string, {name: string, input: Record<string, any>}>();
   let model: string | null = null, finished = false, observed = false, broken = false;
-  for (const raw of ndjson.split(/\r?\n/)) {
+  for (const [position, raw] of ndjson.split(/\r?\n/).entries()) {
     if (!raw.trimStart().startsWith("{")) continue;
     let ev;
     try { ev = JSON.parse(raw); } catch { broken = true; continue; }
@@ -61,7 +110,13 @@ export function traceEvidence(harness: string, ndjson: string, childTrace?: (id:
       const id = String(step.step_index), info = step.tool_info;
       const args = info?.parameters ?? {};
       if (step.step_type === "tool") observed = true;
+      if (step.state === "DONE" && !info?.error && !agyEdits.has(id) &&
+          /^(edit_file|write_file|write_to_file|(?:multi_)?replace_file_content)$/.test(step.tool_name)) {
+        agyEdits.add(id);
+        review.write(args.Path ?? args.TargetFile ?? args.AbsolutePath ?? args.path ?? args.file_path, position);
+      }
       if (step.tool_name === "run_command" && typeof args.CommandLine === "string") {
+        if (step.state === "DONE") review.shell(args.CommandLine);
         const match = String(info.output ?? "").match(/^Command exited with code (-?\d+)\./);
         if (step.state === "DONE" || !commands.has(id)) commands.set(id, {
           command: args.CommandLine, ...testEvidence(args.CommandLine, info.output), exitCode: step.state === "DONE" ? code(info.exitCode ?? info.exit_code ?? (match ? Number(match[1]) : null)) : null,
@@ -73,36 +128,54 @@ export function traceEvidence(harness: string, ndjson: string, childTrace?: (id:
       }
       // Completion of invoke_subagent alone doesn't prove its workers finished.
       const subs = step.subagent_info?.subagents;
-      if (step.tool_name === "invoke_subagent" && !subs?.length && ![...starts].some(key => key.startsWith(id + "/"))) starts.add(id);
+      if ((step.tool_name === "invoke_subagent" || subs?.length) && !agyInvocations.has(id)) {
+        // Reserve an unresolved child until the worker IDs arrive.
+        agyInvocations.set(id, position);
+        review.start(id, position);
+      }
       if (Array.isArray(subs) && subs.length) {
         starts.delete(id);
         for (const [index, sub] of subs.entries()) {
-          const key = id + "/" + (sub.id ?? index);
-          starts.add(key);
+          // An update may repeat an old conversation or fill in a missing ID.
+          const slot = id + "/" + (sub.id ?? index);
+          const key = agyChildren.get(sub.conversation_id) ?? slot;
+          if (sub.conversation_id) agyChildren.set(sub.conversation_id, key);
+          if (slot !== key) starts.delete(slot);
+          review.start(key, agyInvocations.get(id) ?? position);
           if (["DONE", "COMPLETED", "SUCCESS"].includes(sub.status ?? sub.state) ||
               (childTrace && sub.conversation_id && returnedToParent(childTrace(sub.conversation_id), step.conversation_id))) {
             completed.add(key);
           }
         }
       }
-    } else if (harness === "claude" && !ev.parent_tool_use_id) {
-      if (ev.type === "system" && ev.subtype === "init") model = ev.model ?? null;
-      if (ev.type === "result") finished = !ev.is_error;
-      if (ev.type === "assistant") model ??= ev.message?.model ?? null;
+    } else if (harness === "claude") {
+      const parent = !ev.parent_tool_use_id;
+      if (parent && ev.type === "system" && ev.subtype === "init") model = ev.model ?? null;
+      if (parent && ev.type === "result") finished = !ev.is_error;
+      if (parent && ev.type === "assistant") model ??= ev.message?.model ?? null;
       const blocks = ev.message?.content;
       if (!Array.isArray(blocks)) continue;
       for (const block of blocks) {
         if (block.type === "tool_use" && block.id) {
-          observed = true;
           const { id, name, input = {} } = block;
-          pending.set(id, { name, input });
+          pending.set(parent ? id : ev.parent_tool_use_id + "/" + id, { name, input });
+          if (!parent) continue;
+          observed = true;
           if (name === "Bash" && typeof input.command === "string" && !commands.has(id))
             commands.set(id, { command: input.command, exitCode: null });
-          if (name === "Agent" || name === "Task") starts.add(id);
+          if (name === "Agent" || name === "Task") review.start(id, position);
         } else if (block.type === "tool_result") {
-          const id = block.tool_use_id, call = pending.get(id);
+          const id = block.tool_use_id, key = parent ? id : ev.parent_tool_use_id + "/" + id;
+          const call = pending.get(key);
           if (!call) continue;
+          pending.delete(key);
           const result = blocks.length === 1 ? ev.tool_use_result : undefined;
+          // A worker can invalidate its own review by writing to the source.
+          if (call.name === "Bash" && typeof call.input.command === "string") review.shell(call.input.command);
+          if (!block.is_error && (block.content != null || result) && ["Edit", "Write", "MultiEdit"].includes(call.name)) {
+            review.write(call.input.file_path, position);
+          }
+          if (!parent) continue;
           const cmd = commands.get(id);
           if (cmd && !call.input.run_in_background && !result?.interrupted) {
             Object.assign(cmd, testEvidence(cmd.command, block.content));
@@ -122,6 +195,7 @@ export function traceEvidence(harness: string, ndjson: string, childTrace?: (id:
   const complete = observed && finished && !broken;
   return {
     commands: [...commands.values()], skillReads: [...skills],
+    reviewAfterChange: complete ? reviewCompleted(review.afterEdit(), completed) : null,
     agentStarts: starts.size || (complete ? 0 : null),
     agentCompleted: completed.size || (complete && !starts.size ? 0 : null),
     actualModel: typeof model === "string" ? model : null,
