@@ -2,7 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { spawn } from "node:child_process";
-import { testEvidence } from "./trace-evidence.ts";
+import { ReviewOrder, reviewCompleted, testEvidence } from "./trace-evidence.ts";
 import { sanitizeText } from "./summarize-results.mjs";
 
 const SKILLS = fs.readdirSync(path.resolve(import.meta.dirname, "../../skills")).filter(n => !n.startsWith("."));
@@ -12,13 +12,14 @@ const effort = () => process.env.CODEX_EFFORT || "medium";
 export function parseCodexStream(ndjson: string, {
   exitCode = 0, stderr = "", durationSeconds = 0, timedOut = false, lastMessage = "", actualModel = null, model = "",
 }: { exitCode?: number; stderr?: string; durationSeconds?: number; timedOut?: boolean; lastMessage?: string; actualModel?: string | null; model?: string } = {}) {
+  const review = new ReviewOrder(), spawnPositions = new Map<string, number>();
   const seen = new Set<string>(), started = new Set<string>(), finished = new Set<string>(), skills = new Set<string>();
   const commands: { command: string; exitCode: number | null }[] = [];
   const rawTools: Record<string, number> = {}, toolCounts: Record<string, number | null> = {
     Agent: null, Bash: null, Edit: null, Write: null, Skill: null,
   };
   let response = "", failed = "", invalid = false, threadId = "", complete = false, usage = null;
-  for (const line of ndjson.split(/\r?\n/)) {
+  for (const [position, line] of ndjson.split(/\r?\n/).entries()) {
     if (!line.trim()) continue;
     let e;
     try { e = JSON.parse(line); } catch { invalid = true; continue; }
@@ -34,6 +35,7 @@ export function parseCodexStream(ndjson: string, {
         usage = { ...u, total_tokens: u.input_tokens + u.output_tokens };
       }
     }
+    if (e.type === "item.started" && e.item?.tool === "spawn_agent") spawnPositions.set(e.item.id, position);
     if (e.type !== "item.completed") continue;
     const item = e.item;
     if (!item?.type || !item.id) { invalid = true; continue; }
@@ -44,6 +46,7 @@ export function parseCodexStream(ndjson: string, {
     if (item.type === "command_execution") {
       const command = item.command;
       if (typeof command !== "string") { invalid = true; continue; }
+      review.shell(command);
       commands.push({ command, ...testEvidence(command, item.aggregated_output), exitCode: Number.isInteger(item.exit_code) ? item.exit_code : null });
       if (item.exit_code === 0 && /\b(cat|head|more|sed|tail|bat|less|awk)\s/.test(command)) {
         for (const name of SKILLS) {
@@ -56,7 +59,10 @@ export function parseCodexStream(ndjson: string, {
     }
     if (item.type === "collab_tool_call") {
       if (item.tool === "spawn_agent" && item.status === "completed" && Array.isArray(item.receiver_thread_ids)) {
-        for (const id of item.receiver_thread_ids) started.add(id);
+        for (const id of item.receiver_thread_ids) {
+          started.add(id);
+          review.start(id, spawnPositions.get(item.id) ?? position);
+        }
       }
       for (const id of Object.keys(item.agents_states ?? {})) {
         if (item.agents_states[id]?.status === "completed") finished.add(id);
@@ -64,6 +70,7 @@ export function parseCodexStream(ndjson: string, {
     }
     if (item.type === "file_change" && item.status === "completed" && Array.isArray(item.changes)) {
       for (const file of item.changes) {
+        review.write(file.path, position);
         const tool = file.kind === "add" ? "Write" : "Edit";
         toolCounts[tool] = (toolCounts[tool] ?? 0) + 1;
       }
@@ -82,6 +89,7 @@ export function parseCodexStream(ndjson: string, {
     ok: !detail, isQuotaError, costUsd: null, usage, response, turns: complete ? 1 : 0, durationSeconds, threadId,
     toolCounts, rawTools, commands, skillReads: [...skills], globalSkillReads: [],
     childIds: [...started], completedIds: [...finished],
+    reviewIds: detail ? null : review.afterEdit(),
     agentStarts: toolCounts.Agent, agentCompleted: [...started].filter(id => finished.has(id)).length || null,
     actualModel, error: detail ? sanitizeText(detail) : null,
     errorKind: !detail ? null : timedOut ? "timeout" : mismatch ? "model_mismatch" : isQuotaError ? "quota_exceeded" : failed ? "agent_error" : "harness_error",
@@ -187,8 +195,8 @@ export async function runCodexAgent({ prompt, model = "gpt-6.3-astra", cwd, time
     const parsed = parseCodexStream(result.stdout, { ...result, durationSeconds: (Date.now() - start) / 1000, model,
       lastMessage: fs.existsSync(output) ? fs.readFileSync(output, "utf8") : "" });
     const sessionDone = completedChildren(codexHome, parsed.threadId, parsed.childIds);
+    const done = new Set([...sessionDone, ...parsed.completedIds]);
     if (sessionDone.length) {
-      const done = new Set([...sessionDone, ...parsed.completedIds]);
       parsed.agentCompleted = parsed.childIds.filter(id => done.has(id)).length;
       if (tracePath) fs.writeFileSync(path.join(path.dirname(tracePath), "completed-children.json"),
         JSON.stringify(sessionDone), { mode: 0o600 });
@@ -199,6 +207,6 @@ export async function runCodexAgent({ prompt, model = "gpt-6.3-astra", cwd, time
     } else if (parsed.actualModel && parsed.actualModel !== model) {
       Object.assign(parsed, { ok: false, error: "Unexpected Codex model", errorKind: "model_mismatch" });
     }
-    return { ...parsed, preflight };
+    return { ...parsed, preflight, reviewAfterChange: reviewCompleted(parsed.reviewIds, done) };
   } finally { fs.rmSync(home, { recursive: true, force: true }); }
 }

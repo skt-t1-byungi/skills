@@ -55,3 +55,47 @@ test("omitting a required native grader cannot turn partial marks into a full pa
   assert.equal(partial.passed,null);
   assert.deepEqual(partial.omitted,["report"]);
 });
+
+test("final reporting cannot compensate for a change after a Claude review started", () => {
+  const use = (id: string, name: string, input = {}) => ({
+    type: "assistant", message: { content: [{ type: "tool_use", id, name, input }] },
+  });
+  const result = (tool_use_id: string) => ({
+    type: "user", message: { content: [{ type: "tool_result", tool_use_id, content: "ok" }] },
+  });
+  const edit = (id: string, file_path: string) => [use(id, "Edit", { file_path }), result(id)];
+  const grade = (...events: object[]) => normalizeRun({ graders: [
+    { name: "spawned_independent_verifier", passed: true, weight: 3 },
+    { name: "independent_verify_reported", passed: true, weight: 2 },
+  ] }, [{ type: "system", subtype: "init", model: "demo" }, ...edit("first", "src/order.ts"),
+    use("a", "Agent"), ...events, { type: "result" }].map(e => JSON.stringify(e)).join("\n"), null);
+  const changed = edit("again", "src/order.ts");
+  const stale = grade(...changed, result("a"));
+  assert.equal(stale.agentCompleted, 1);
+  assert.equal(stale.graders[0].name, "independent_verify_after_change");
+  assert.equal(stale.score, 0.4);
+  assert.equal(stale.passed, false);
+  assert.equal(grade(result("a"), ...changed).passed, false);
+  assert.equal(grade(result("a"), ...changed, use("b", "Agent")).passed, null);
+  assert.equal(grade(result("a"), ...changed, use("b", "Agent"), result("b")).passed, true);
+  assert.equal(grade(result("a"), ...edit("test", "test/order.test.ts")).passed, true);
+  const nested = changed.map(event => ({ ...event, parent_tool_use_id: "a" }));
+  assert.equal(grade(...nested, result("a")).passed, false);
+  const shell = (command: string) => grade(result("a"), use("rewrite", "Bash", { command }), result("rewrite"));
+  for (const cmd of [
+    "cat > src/order.ts", "cp draft.ts src/order.ts", "mv draft.ts src/order.ts", "cd src && cat > order.ts",
+    "git checkout -- src/order.ts", "perl -pi -e 's/old/new/' src/order.ts", "npx prettier --write src/order.ts",
+  ]) {
+    assert.equal(shell(cmd).passed, null, cmd);
+  }
+  assert.equal(shell("git diff 2>/dev/null -- src").passed, true);
+  assert.equal(shell("sed -i 's/a/b/' test/order.test.ts").passed, true);
+});
+
+test("a native report alone cannot replace the required verification observation", () => {
+  const result = normalizeRun({ graders: [{ name: "independent_verify_reported", passed: true }] },
+    trace, null, "demo", ["independent_verify_reported"]);
+  assert.equal(result.passed, null);
+  assert.equal(result.errorKind, "unscored");
+  assert.deepEqual(result.omitted, ["spawned_independent_verifier"]);
+});

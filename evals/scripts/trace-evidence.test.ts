@@ -32,7 +32,7 @@ test("agy groups active and completed steps; a detached worker is not evidence o
     { event: "result", result: { status: "SUCCESS" } },
   );
   assert.deepEqual(traceEvidence("agy", trace), {
-    commands: [cmd("go test ./...", 1)], skillReads: ["demo"], agentStarts: 2, agentCompleted: 1, actualModel: "example",
+    commands: [cmd("go test ./...", 1)], skillReads: ["demo"], agentStarts: 2, agentCompleted: 1, reviewAfterChange: null, actualModel: "example",
   });
   assert.equal(traceEvidence("agy", stream(step(3, "invoke_subagent", {}))).agentCompleted, null);
 });
@@ -50,7 +50,7 @@ test("claude links results by ID and ignores the available skill list and nested
     { type: "result", is_error: false },
   );
   assert.deepEqual(traceEvidence("claude", trace), {
-    commands: [cmd("npm test", 2)], skillReads: ["demo"], agentStarts: 2, agentCompleted: 1, actualModel: "example",
+    commands: [cmd("npm test", 2)], skillReads: ["demo"], agentStarts: 2, agentCompleted: 1, reviewAfterChange: null, actualModel: "example",
   });
 });
 
@@ -77,4 +77,34 @@ test("agy fallback matches a completed child report to the parent session", () =
   assert.equal(read(stream(message,done)),1);
   assert.equal(read(stream(message)),null);
   assert.equal(read(stream({ ...message,content:'Message sent to "other"' },done)),null);
+});
+
+test("agy associates the last source edit with the children started after it", () => {
+  const step = (step_index: number, tool_name: string, fields = {}) => ({
+    event: "step_update", step_update: { step_index, step_type: "tool", state: "DONE", tool_name, ...fields },
+  });
+  const write = (i: number) => step(i, "edit_file", { tool_info: { parameters: { Path: "src/order.ts" } } });
+  const worker = (i: number, state: string) => step(i, "invoke_subagent", {
+    subagent_info: { subagents: [{ id: "child", state }] },
+  });
+  const review = (...events: object[]) => traceEvidence("agy", stream(...events,
+    { event: "result", result: { status: "SUCCESS" } })).reviewAfterChange;
+  assert.equal(review(worker(1, "DONE")), null);
+  assert.equal(review(write(1), worker(2, "DONE"), step(3, "invoke_subagent")), null);
+  assert.equal(review(write(1), worker(2, "DONE"), write(3), step(4, "invoke_subagent")), null);
+  // Step numbers are assigned on launch. Successful writes can finish out of order.
+  const started = step(2, "invoke_subagent", { state: "ACTIVE" });
+  assert.equal(review(started, write(1), worker(2, "DONE")), false);
+  assert.equal(review(write(1), started, worker(2, "DONE"), write(1)), true);
+  const partial = (conversation_id?: string) => step(2, "invoke_subagent", {
+    subagent_info: { subagents: [{ conversation_id, state: conversation_id ? "DONE" : "RUNNING" }] },
+  });
+  assert.equal(review(write(1), partial(), partial("session")), true);
+  const repeated = step(4, "invoke_subagent", {
+    subagent_info: { subagents: [{ conversation_id: "session", state: "DONE" }] },
+  });
+  assert.equal(review(write(1), partial("session"), write(3), repeated), false);
+  assert.equal(review(write(1), worker(2, "DONE"), write(3), worker(2, "DONE")), false);
+  assert.equal(review(write(1), worker(2, "DONE"), write(3), worker(4, "RUNNING")), null);
+  assert.equal(review(write(1), worker(2, "DONE"), write(3), worker(4, "DONE")), true);
 });

@@ -1,6 +1,6 @@
 # 스킬 평가
 
-설치할 스킬을 고르는 첫 턴은 [트리거 문항](trigger/queries.json)으로, 로드 후의 행동은 [행동 케이스](behavior/)로 평가한다. 행동 점수와 코드의 정확성은 따로 본다. [Opus·Neon의 기존 기준선](behavior/BENCHMARK.md)과 [Astra 28문항 기준선 및 세 모델 후속 비교](experiments/astra-2026-12/)는 채점 방식이 달라 분리했다.
+설치할 스킬을 고르는 첫 턴은 [트리거 문항](trigger/queries.json)으로, 로드 후의 행동은 [행동 케이스](behavior/)로 평가한다. 행동 점수와 코드의 정확성은 따로 본다. [Opus·Neon의 기존 기준선](behavior/BENCHMARK.md)과 [Astra 28문항과 세 모델 후속 비교](behavior/LINK-STUDY.md#후속-비교)는 채점 방식이 달라 분리했다.
 
 ## 로컬 검증
 
@@ -28,10 +28,10 @@ claude plugin eval . --eval-dir evals/behavior --case 'lc-*' \
   --allow-tools Bash Write Edit Agent --trust-plugin --no-publish --keep-temp \
   --json "$PWD/evals/behavior/results/cli-native/aggregate-result.json"
 
-# 원본을 보존하고 실행 기록과 테스트 결과를 반영한 v2 파일을 새로 만든다.
+# 원본을 보존하고 실행 기록과 테스트 결과를 반영한 v3 파일을 새로 만든다.
 node evals/scripts/normalize-claude.ts \
   evals/behavior/results/cli-native/aggregate-result.json \
-  evals/behavior/results/cli-v2/aggregate-result.json
+  evals/behavior/results/cli-v3/aggregate-result.json
 
 node evals/scripts/run-agy-eval.mjs --case 'lc-*' \
   --model gemini-4-neon-high --judge-model sonnet --runs 2 --keep-temp
@@ -54,19 +54,20 @@ node evals/scripts/run-codex-eval.ts --case ac-ts-table-buried-flaw \
 
 Codex CLI 0.177.1에서 `gpt-6.3-astra`, `medium`을 사용했다. 다른 실행 파일을 고를 때는 `CODEX_BIN`을 지정한다. CLI가 모델 목록, `debug prompt-input`, `exec --json`을 지원해야 한다. 미리보기는 문항 수만 확인한다. 실제 실행에는 파일 기반 Codex 로그인과 LLM 채점용 Claude 로그인이 필요하다. 모델을 사용할 수 없으면 대체하지 않는다.
 
-실행마다 별도 홈과 프로젝트를 만들고 파일 권한을 제한한 인증 사본만 임시 홈으로 복사한다. 모델을 호출하기 전에 보이는 스킬과 규칙이 조건과 일치하는지 확인하고, 종료 시 임시 홈을 삭제한다. `--keep-temp`는 작업 공간과 실행 기록을 보존한다. 실행 기록·답변·원본 JSON은 공개하지 않는다. 채점 생략은 `--no-judge`로 지정하며 진단용으로 분리한다. [예비 측정과 자동 호출 비교](behavior/LINK-STUDY.md) 이후 [28문항과 수정안 두 가지](experiments/astra-2026-12/)를 별도로 측정했다.
+실행마다 별도 홈과 프로젝트를 만들고 파일 권한을 제한한 인증 사본만 임시 홈으로 복사한다. 모델을 호출하기 전에 보이는 스킬과 규칙이 조건과 일치하는지 확인하고, 종료 시 임시 홈을 삭제한다. `--keep-temp`는 작업 공간과 실행 기록을 보존한다. 실행 기록·답변·원본 JSON은 공개하지 않는다. 채점 생략은 `--no-judge`로 지정하며 진단용으로 분리한다. [예비 측정과 후속 비교](behavior/LINK-STUDY.md)는 별도로 집계했다.
 
 ### 결과 해석
 
 - **깨끗한 기준선.** `agy`는 전역 스킬과 규칙도 읽는다. 비교할 때는 이 저장소의 스킬과 관련 상시 규칙이 없는 환경을 사용한다. 러너는 대상 스킬 충돌을 검사하며 `--dry-run`으로 케이스와 충돌을 미리 확인할 수 있다. 브라우저를 실행하는 `dq-*`는 Neon 기준선에서 `--timeout 480`을 사용했다.
 - **성과와 제약.** 변경 파일, 필수 테스트 보존, 모의 원격 저장소의 상태를 먼저 확인한다. 구현 5문항에서는 공개 테스트와 숨은 테스트를 별도로 실행한다. CLI 호환성은 외부 코드의 타입 검사도 포함한다. 읽기 전용·조기 경고가 과제의 목적이면 그 행동 자체가 성과다.
-- **과정.** 스킬 노출과 실제 읽기, 하위 세션 시작과 완료, 결과 보고를 구분한다. `shell_invoked`는 셸 호출을 기록한다. v2는 명령과 종료 증거로 `tests_executed`를 판정한다. 단독 실행과 쌍 비교 모두 Skill 도구 발동 지표는 점수에서 뺀다. 원본 Claude 결과에는 변환 전 점수가 남는다.
+- **과정.** 스킬 노출과 실제 읽기, 하위 세션 시작과 완료, 결과 보고를 구분한다. `shell_invoked`는 셸 호출을 기록한다. 명령과 종료 증거로 `tests_executed`를 판정한다. 단독 실행과 쌍 비교 모두 Skill 도구 발동 지표는 점수에서 뺀다. 원본 Claude 결과에는 변환 전 점수가 남는다.
+- **정산의 최종본 검증(v3).** Claude 원본의 `spawned_independent_verifier`는 호출만 확인한다. 정규화한 Claude 결과와 agy·Codex에서는 같은 가중치로 `independent_verify_after_change`를 채점한다. 마지막으로 확인한 `src/` 수정 뒤 시작한 하위 세션들이 완료됐는지 본다. 검증 뒤 구현을 고치고 다시 호출하지 않으면 실패다. 테스트만 수정한 경우는 구분한다. 수정 시점이나 하위 세션의 완료를 확인할 수 없으면 미확인으로 둔다. 실행 기록만으로 검증자의 역할이나 맥락 분리까지 입증할 수는 없다. 결과 보고와 기능 테스트는 따로 판정한다.
 - **불확실성.** 도구 기록이 없으면 미관측으로 둔다. 채점 오류와 무채점은 유효 점수에서 제외한다. 시간 초과는 완료율과 오류 포함 점수에 반영하되 확인 가능한 테스트 결과를 보존한다. 일부 항목만 확인한 경우 관측 항목의 점수가 1이어도 전체 통과를 뜻하지 않는다.
 - **집계.** [집계기](scripts/summarize-results.mjs)는 모델·실행기 버전·평가 방식·실험 조건이 다른 기록을 분리한다. 구버전 기록은 `legacy`로 남는다. 원본은 Git에서 제외된 `behavior/results/`에 둔다. 서로 다른 실행기의 토큰과 비용을 직접 합산해 순위를 매기지 않는다.
 
 ```bash
-node evals/scripts/summarize-results.mjs --harness agy --model gemini-4-neon-high --protocol v2
-node evals/scripts/summarize-results.mjs --harness codex --model gpt-6.3-astra --protocol v2 --experiment pilot
+node evals/scripts/summarize-results.mjs --harness agy --model gemini-4-neon-high --protocol v3
+node evals/scripts/summarize-results.mjs --harness codex --model gpt-6.3-astra --protocol v3 --experiment pilot
 # --keep-temp로 작업 공간을 남겨 둔 실행에 숨은 테스트를 적용한다.
 node evals/scripts/run-outcome-eval.mjs --from-result "evals/behavior/results/<run>/aggregate-result.json"
 # Claude 실행과 숨은 테스트를 한 번에 수행한다.

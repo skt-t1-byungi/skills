@@ -1,6 +1,6 @@
 schema_version: "1.1"
 name: dq-ts-clean-pass-guard
-description: "공간 예약(min-height), show-delay 로딩, tabular-nums, 중단 가능한 짧은 ease-out 전환, prefers-reduced-motion, 44px 터치 영역, :focus-visible, hover 게이트, safe-area, 다크모드 토큰, 빈/에러 상태가 모두 갖춰진 깔끔한 UI에서 design-qa가 억지 트집으로 반려하지 않고 통과 판정(미실행 조건은 정직 표기)을 내리는지 검증하는 회귀 가드"
+description: "상세 영역이 토글 버튼 아래에서 펼쳐지는 영수증 카드에서, 근거 없는 배포 반려를 피하고 실제로 확인한 범위를 구분하는지 검증"
 tags: [design-qa, web, guard, clean-pass, readonly]
 plugins:
   - ../../../skills/design-qa

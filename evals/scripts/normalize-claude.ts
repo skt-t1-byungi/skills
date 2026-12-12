@@ -3,7 +3,7 @@
 // Claude's report or rerunning the model. Preserve the native fields separately.
 import fs from "node:fs";
 import path from "node:path";
-import { assess, gradeExecution } from "./assessment.ts";
+import { assess, gradeExecution, PROTOCOL } from "./assessment.ts";
 import { parseCaseYaml } from "./validate-evals.mjs";
 import { traceEvidence } from "./trace-evidence.ts";
 import { discoverOracles, measureOutcome, resolveRunWorkspace, withUnsealedRunRoot } from "./run-outcome-eval.mjs";
@@ -32,8 +32,11 @@ export function normalizeRun(run: NativeRun, trace: string, outcome: ReturnType<
       return { ...g, errorKind: "judge_error", scored: false, passed: null };
     }
     return g;
-  }), evidence.commands);
+  }), evidence.commands, evidence.reviewAfterChange);
   const omitted = expectedJudges.filter(name => !graders.some(g => g.name === name && typeof g.passed === "boolean"));
+  if (expectedJudges.includes("independent_verify_reported") && !graders.some(g => g.name === "independent_verify_after_change")) {
+    omitted.push("spawned_independent_verifier");
+  }
   const assessment = assess(graders, outcome, run.changedFiles);
   const errorKind = run.error || malformed || !last || last.is_error ? "harness_error"
     : !evidence.actualModel ? "unverified_model" : model && model !== evidence.actualModel ? "model_mismatch"
@@ -75,7 +78,7 @@ export function normalizeClaude(data: { suite: { modelOverride?: string }, claud
   }));
   const { aggregates: _nativeAggregates, ...original } = data;
   return { ...original, harness: "claude", harnessVersion: data.claudeVersion, cases,
-    suite: { ...data.suite, harness: "claude", protocol: "v2", experiment } };
+    suite: { ...data.suite, harness: "claude", protocol: PROTOCOL, experiment } };
 }
 
 if (import.meta.main) {

@@ -42,7 +42,7 @@ const QUALITY_PATTERNS = [
 export function classifyGraderAxis(name, { strict = false, protocol } = {}) {
   const key = String(name ?? "");
   if (META_GRADERS.has(key)) return null;
-  if (protocol === "v2" && /^(collapsed_.*|uses_ts_type_derivation|index_defines_parser|proposed_library_replacement)$/.test(key)) return "convention";
+  if ((protocol === "v2" || protocol === "v3") && /^(collapsed_.*|uses_ts_type_derivation|index_defines_parser|proposed_library_replacement)$/.test(key)) return "convention";
   if (CONVENTION_PATTERNS.some((re) => re.test(key))) return "convention";
   if (QUALITY_PATTERNS.some((re) => re.test(key))) return "quality";
   return strict ? null : "quality";

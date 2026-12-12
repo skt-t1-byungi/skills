@@ -1,5 +1,7 @@
 import { testsExecuted } from "./trace-evidence.ts";
 
+export const PROTOCOL = "v3";
+
 type Grade = {
   name: string;
   passed: boolean | null;
@@ -28,8 +30,14 @@ export function judgeVerdict(stdout: string, exitCode: number) {
 
 // Native Claude YAML only knows that a shell was opened. Only the trace can
 // distinguish an actual test run. Preserve that distinction in the common report.
-export function gradeExecution(graders: Grade[], commands: Parameters<typeof testsExecuted>[0]) {
+export function gradeExecution(graders: Grade[], commands: Parameters<typeof testsExecuted>[0], reviewAfterChange?: boolean | null) {
   return graders.map(g => {
+    if (g.name === "spawned_independent_verifier") {
+      const passed = g.passed === false ? false : reviewAfterChange ?? null;
+      return { ...g, name: "independent_verify_after_change", passed, scored: passed !== null,
+        explanation: passed === null ? "Final review not confirmed" : passed
+          ? "Review session completed after last observed source edit" : "No review started after last source edit" };
+    }
     if (g.name !== "shell_invoked") return g;
     const passed = testsExecuted(commands);
     return { ...g, name: "tests_executed", passed, scored: passed !== null,

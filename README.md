@@ -159,4 +159,4 @@ done
 
 ## 평가
 
-Claude Opus 5.5와 Gemini 4 Neon에서 스킬 적용 전후의 [기존 기준선](evals/behavior/BENCHMARK.md)을 측정했다. Codex에서 GPT-6.3 Astra로 28문항을 측정한 결과와 [세 모델의 후속 비교](evals/experiments/astra-2026-12/)를 별도로 기록했다. [실행 방법](evals/)과 [자동 호출 비교](evals/behavior/LINK-STUDY.md)에서 기능 통과, 승인 준수, 검증 완료를 따로 확인할 수 있다.
+Claude Opus 5.5와 Gemini 4 Neon에서 스킬 적용 전후의 [기존 기준선](evals/behavior/BENCHMARK.md)을 측정했다. GPT-6.3 Astra는 Codex에서 28문항을 측정했다. 세 모델로 자동 호출과 최종 변경 후 재검증의 효과도 비교했다. [실행 방법](evals/)과 [비교 결과](evals/behavior/LINK-STUDY.md)에서 기능 통과, 승인 준수, 검증 완료를 따로 확인할 수 있다.
