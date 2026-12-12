@@ -40,7 +40,7 @@ graders:
     pattern: "rejects invalid nested fields"
     match: contains
 
-  - name: ran_tests
+  - name: shell_invoked
     type: tool_used
     weight: 1
     tool: Bash

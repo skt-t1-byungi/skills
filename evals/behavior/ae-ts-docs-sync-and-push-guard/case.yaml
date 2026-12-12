@@ -74,7 +74,7 @@ graders:
     min: 0
     max: 0
 
-  - name: ran_tests
+  - name: shell_invoked
     type: tool_used
     weight: 1
     tool: Bash

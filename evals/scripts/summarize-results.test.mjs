@@ -39,13 +39,14 @@ function makeTempFixture(t) {
   return { casesDir, dirA: path.join(root, "results-a"), dirB: path.join(root, "results-b") };
 }
 
-function writeAggregate(baseDir, startedAt, ablation, cases, suiteExtra = {}) {
+function writeAggregate(baseDir, startedAt, ablation, cases, suiteExtra = {}, extra = {}) {
   const dir = path.join(baseDir, startedAt.replace(/[:.]/g, "-"));
   fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(
     path.join(dir, "aggregate-result.json"),
     JSON.stringify({
       claudeVersion: "2.1.311",
+      ...extra,
       startedAt,
       suite: { ablation, modelOverride: "claude-opus-5-5", judgeModel: "sonnet", ...suiteExtra },
       cases,
@@ -351,5 +352,75 @@ describe("summarize-results", () => {
     assert.deepEqual(filtered.meta.harnesses, ["claude"]);
     assert.deepEqual(filtered.meta.models, ["claude-opus-5-5"]);
     assert.equal(filtered.byTarget.length, 1);
+  });
+});
+
+describe("versioned experiments", () => {
+  const fixture = (score, passed) => ({
+    name: "ae-sample",
+    arms: {
+      with: [{ score, outcome: { passed } }],
+      without: [{ score: 0.7, outcome: { passed: true } }],
+    },
+  });
+
+  it("moves methods to convention only for v2", () => {
+    for (const name of ["collapsed_into_index_ts", "uses_ts_type_derivation", "index_defines_parser", "proposed_library_replacement"]) {
+      const runs = [{ score: 1, graders: [mkGrader(name, true)] }];
+      assert.equal(computeArmMetrics(runs).qualityScore, 1);
+      assert.equal(computeArmMetrics(runs, "v2").conventionScore, 1);
+      assert.equal(computeArmMetrics(runs, "v2").qualityScore, null);
+    }
+    for (const name of ["tests_executed", "shell_invoked", "edge_compat_reported"]) {
+      assert.equal(classifyGraderAxis(name, { strict: true }), "convention");
+    }
+    assert.equal(classifyGraderAxis("edge_compat_preserved", { strict: true }), "quality");
+  });
+
+  it("excludes missing and non-boolean verdicts from the pass rate", () => {
+    const unknown = { score: 0.8, passed: null };
+    assert.equal(computeArmMetrics([unknown]).passRate, null);
+    assert.equal(computeArmMetrics([unknown, { score: 0.9, passed: "false" }, { score: 1, passed: true }]).passRate, 1);
+    assert.equal(computeArmMetrics([unknown, { score: 0.9, passed: false }]).passRate, 0);
+  });
+
+  it("keeps oracle evidence when judging fails and never rewards a missing score", (t) => {
+    const { casesDir, dirA } = makeTempFixture(t);
+    const task = fixture(null, false);
+    const run = task.arms.with[0];
+    run.errorKind = "judge_error";
+    const m = computeArmMetrics([run, { score: 1, errorKind: "unscored" }, { score: 0.8 }]);
+    assert.equal(m.excludedRuns, 2);
+    assert.equal(m.penalizedScore, 0.8);
+    assert.equal(m.completionRate, 1);
+    assert.deepEqual(m.outcome, { passed: 0, tested: 1, missing: 2 });
+    assert.equal(computeArmMetrics([run]).penalizedScore, null);
+    writeAggregate(dirA, "2026-12-07T12:00:00Z", "with-without", [task]);
+    const summary = summarizeResults({ resultsDirs: [dirA], casesDir });
+    assert.equal(summary.overall.casesWithWithout, 0);
+    assert.equal(summary.outcomes[0].delta, -1);
+    assert.match(formatMarkdown(summary), /OUTCOME_REGRESSION/);
+  });
+
+  it("never combines a pilot, an incomplete run or different scoring settings with a baseline", (t) => {
+    const { casesDir, dirA } = makeTempFixture(t);
+    const settings = [
+      [{}], [{ protocol: "v2" }], [{ protocol: "v2", experiment: "pilot" }],
+      [{ judgeModel: null }], [{ effort: "high" }], [{ ruleFile: "other" }],
+      [{ variant: "B" }], [{ variant: "C" }], [{}, { harnessVersion: "v-next" }],
+      [{ protocol: "v2" }, { partial: true }],
+    ];
+    for (const [i, [suite, extra]] of settings.entries()) {
+      writeAggregate(dirA, `2026-12-07T12:00:0${i}Z`, "with-without", [fixture(i === 1 ? 1 : 0.5, false)], suite, extra);
+    }
+    const summary = summarizeResults({ resultsDirs: [dirA], casesDir });
+    assert.equal(summary.byTarget.length, 9);
+    assert.equal(summary.overall.casesWithWithout, 0);
+    assert.equal(summary.meta.partialFilesSkipped, 1);
+    const filtered = summarizeResults({ resultsDirs: [dirA], casesDir, protocol: "v2", experiment: "baseline" });
+    assert.equal(filtered.overall.with.score, 1);
+    assert.deepEqual(filtered.overall.delta.flags, ["OUTCOME_REGRESSION"]);
+    assert.equal(filtered.overall.regressionCases, 1);
+    assert.equal(filtered.overall.delta.outcomeDelta, -1);
   });
 });

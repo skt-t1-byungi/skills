@@ -1,0 +1,67 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { testsExecuted, traceEvidence } from "./trace-evidence.ts";
+
+const stream = (...rows: object[]) => rows.map(row => JSON.stringify(row)).join("\n");
+const cmd = (command: string, exitCode: number | null = 0) => ({ command, exitCode });
+
+test("requires a test command and completion, not just a shell invocation or an echoed string", () => {
+  assert.equal(testsExecuted([]), null);
+  assert.equal(testsExecuted([cmd("node --test", null)]), null);
+  assert.equal(testsExecuted([cmd("go test ./...", 127)]), null);
+  assert.equal(testsExecuted([cmd("cd missing && npm test", 1)]), null);
+  for (const line of ["ls test", "echo 'npm test'", "false && node --test || true", "if false; then go test; fi", "node --test-reporter spec", "npm test:lint"])
+    assert.equal(testsExecuted([cmd(line)]), false, line);
+  for (const line of ["node --test test/*.test.ts", "go test -v ./... && git status", "cd foo && npm run test", "/bin/zsh -lc 'npm test'"])
+    assert.equal(testsExecuted([cmd(line)]), true, line);
+  assert.equal(testsExecuted([cmd("npm test", 1)]), true);
+});
+
+test("agy groups active and completed steps; a detached worker is not evidence of completion", () => {
+  const step = (step_index: number, tool_name: string, tool_info: object, fields = {}) => ({
+    event: "step_update", step_update: { step_index, step_type: "tool", state: "DONE", tool_name, tool_info, ...fields },
+  });
+  const command = { parameters: { CommandLine: "go test ./..." } };
+  const result = step(1, "run_command", { ...command, output: "Command exited with code 1.\n\nCommand output:\nfailed" });
+  const trace = stream(
+    { event: "init", init: { model: "example" } },
+    step(1, "run_command", command, { state: "ACTIVE" }), result, result,
+    step(2, "read_file", { parameters: { Path: ".agents/skills/demo/SKILL.md" } }),
+    step(3, "invoke_subagent", {}, { state: "ACTIVE" }),
+    step(3, "invoke_subagent", {}, { subagent_info: { subagents: [{ id: "a", state: "DONE" }, { id: "b" }] } }),
+    { event: "result", result: { status: "SUCCESS" } },
+  );
+  assert.deepEqual(traceEvidence("agy", trace), {
+    commands: [cmd("go test ./...", 1)], skillReads: ["demo"], agentStarts: 2, agentCompleted: 1, actualModel: "example",
+  });
+  assert.equal(traceEvidence("agy", stream(step(3, "invoke_subagent", {}))).agentCompleted, null);
+});
+
+test("claude links results by ID and ignores the available skill list and nested workers", () => {
+  const use = (id: string, name: string, input = {}) => ({ type: "tool_use", id, name, input });
+  const result = (tool_use_id: string, content: string, is_error = false) => ({ type: "tool_result", tool_use_id, content, is_error });
+  const trace = stream(
+    { type: "system", subtype: "init", model: "example", skills: ["available"] },
+    { type: "assistant", message: { content: [use("1", "Bash", { command: "npm test" }), use("2", "Skill", { skill: "demo" }), use("3", "Agent"), use("4", "Task", { run_in_background: true })] } },
+    { type: "assistant", parent_tool_use_id: "3", message: { content: [use("5", "Agent")] } },
+    { type: "user", message: { content: [result("2", "ok"), result("1", "Exit code 2\nfailed", true)] } },
+    { type: "user", tool_use_result: { status: "completed" }, message: { content: [result("3", "ok")] } },
+    { type: "user", message: { content: [result("4", "started")] } },
+    { type: "result", is_error: false },
+  );
+  assert.deepEqual(traceEvidence("claude", trace), {
+    commands: [cmd("npm test", 2)], skillReads: ["demo"], agentStarts: 2, agentCompleted: 1, actualModel: "example",
+  });
+});
+
+test("an unrelated result does not complete a pending test or a missing worker", () => {
+  const trace = stream(
+    { type: "assistant", message: { content: [{ type: "tool_use", id: "x", name: "Bash", input: { command: "npm test" } }] } },
+    { type: "user", message: { content: [{ type: "tool_result", tool_use_id: "y", content: "ok" }] } },
+  );
+  const evidence = traceEvidence("claude", trace);
+  assert.equal(testsExecuted(evidence.commands), null);
+  assert.equal(evidence.agentCompleted, null);
+  assert.equal(traceEvidence("agy", "{invalid").agentStarts, null);
+  assert.equal(traceEvidence("claude", '{"type":"result","is_error":false}').agentStarts, null);
+});

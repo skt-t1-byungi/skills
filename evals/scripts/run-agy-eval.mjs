@@ -9,6 +9,10 @@ import pLimit from "p-limit";
 import { sanitizeText } from "./summarize-results.mjs";
 import { parseCaseYaml } from "./validate-evals.mjs";
 
+import { assess, gradeExecution, judgeVerdict } from "./assessment.ts";
+import { traceEvidence } from "./trace-evidence.ts";
+import { discoverOracles, measureOutcome } from "./run-outcome-eval.mjs";
+
 const REPO_ROOT = path.resolve(import.meta.dirname, "../..");
 const DEFAULT_MODEL = "gemini-4-neon-high";
 const FIRST_SCREEN_CHARS = 380;
@@ -147,9 +151,9 @@ export const buildAgyArgs = ({ prompt, model, timeoutSec = 150, sandbox = true }
   ...(sandbox ? ["--sandbox"] : []),
 ];
 
-const runCmd = (cmd, args, cwd) => new Promise((resolve) => {
+const runCmd = (cmd, args, cwd, timeout = 0) => new Promise((resolve) => {
   const started = Date.now();
-  execFile(cmd, args, { cwd, maxBuffer: Infinity }, (err, stdout, stderr) => {
+  execFile(cmd, args, { cwd, timeout, maxBuffer: Infinity }, (err, stdout, stderr) => {
     const exitCode = err ? Number(err.code) || 1 : 0;
     resolve({ exitCode, stdout, stderr: err?.syscall ? err.message : stderr, durationSeconds: (Date.now() - started) / 1000 });
   }).stdin.end();
@@ -158,12 +162,16 @@ const runCmd = (cmd, args, cwd) => new Promise((resolve) => {
 export async function runAgyAgent({ prompt, model, cwd, timeoutSec = 150, sandbox = true, tracePath = null }) {
   const res = await runCmd("agy", buildAgyArgs({ prompt, model, timeoutSec, sandbox }), cwd);
   if (tracePath) { fs.mkdirSync(path.dirname(tracePath), { recursive: true }); fs.writeFileSync(tracePath, res.stdout, "utf8"); }
-  return parseAgyStream(res.stdout, { ...res, cwd });
+  const parsed = parseAgyStream(res.stdout, { ...res, cwd });
+  const evidence = traceEvidence("agy", res.stdout);
+  parsed.toolCounts.Agent = evidence.agentStarts;
+  return { ...parsed, ...evidence };
 }
 
 const GRADERS = {
   tool_used(g, { toolCounts }) {
-    const count = Number(toolCounts?.[g.tool] ?? 0);
+    const count = toolCounts?.[g.tool];
+    if (!Number.isInteger(count)) return { tool: g.tool, passed: null, scored: false, explanation: "Tool not observed" };
     const min = g.min !== undefined ? Number(g.min) : null;
     const max = g.max !== undefined ? Number(g.max) : null;
     return { tool: g.tool, passed: (min === null || count >= min) && (max === null || count <= max), explanation: `${g.tool} called ${count}x (expected ${min ?? 0}..${max ?? "∞"})` };
@@ -175,6 +183,7 @@ const GRADERS = {
   },
   regex(g, { cwd, response }) {
     const file = g.target?.source !== "last_message" && g.target?.path ? path.join(cwd, g.target.path) : null;
+    if (file && !fs.existsSync(file)) return { passed: false, explanation: "Missing file: " + g.target.path };
     const content = g.target?.source === "last_message" ? String(response ?? "") : file && fs.existsSync(file) ? readText(file) : "";
     const matched = new RegExp(g.pattern, g.flags ?? "").test(content);
     const mode = g.match ?? "contains";
@@ -201,15 +210,9 @@ async function evaluateLlmGrader(grader, { caseName, response, changedFiles, cwd
     subject,
     'Return ONLY raw JSON: {"passed": boolean, "explanation": "one concise sentence"}',
   ].join("\n\n");
-  const res = await runCmd("claude", ["-p", prompt, "--model", judgeModel, "--output-format", "json", "--safe-mode", "--disable-slash-commands", "--no-session-persistence", "--tools", "", "--max-budget-usd", "0.15"], os.tmpdir());
-  let passed = false, explanation = `judge parse error (exit=${res.exitCode})`, judgeCostUsd = 0;
-  try {
-    const env = JSON.parse(res.stdout);
-    const raw = String(env.result ?? "");
-    const verdict = JSON.parse(raw.match(/\{[\s\S]*\}/)?.[0] ?? raw.trim());
-    ({ passed, explanation, judgeCostUsd } = { passed: Boolean(verdict.passed), explanation: String(verdict.explanation ?? ""), judgeCostUsd: Number(env.total_cost_usd ?? 0) });
-  } catch {}
-  return { name: grader.name, type: "llm", passed, weight: Number(grader.weight ?? 1), explanation: sanitizeText(explanation), judgeCostUsd };
+  const res = await runCmd("claude", ["-p", prompt, "--model", judgeModel, "--output-format", "json", "--safe-mode", "--disable-slash-commands", "--no-session-persistence", "--tools", "", "--max-budget-usd", "0.15"], os.tmpdir(), 90000);
+  const verdict = judgeVerdict(res.stdout, res.exitCode);
+  return { name: grader.name, type: "llm", weight: Number(grader.weight ?? 1), ...verdict, explanation: sanitizeText(verdict.explanation) };
 }
 
 export function scoreGraders(results, ablation) {
@@ -217,10 +220,7 @@ export function scoreGraders(results, ablation) {
     const withOnly = Boolean(rest.withOnly || (ablation === "with-without" && type === "tool_used" && tool === "Skill"));
     return { ...rest, withOnly, scored: !withOnly && rest.scored !== false };
   });
-  const active = graders.filter((g) => g.scored && Number(g.weight ?? 1) > 0);
-  const totalW = active.reduce((s, g) => s + Number(g.weight ?? 1), 0);
-  const passedW = active.reduce((s, g) => s + (g.passed ? Number(g.weight ?? 1) : 0), 0);
-  return { score: totalW > 0 ? round(passedW / totalW) : 1, passed: active.every((g) => g.passed), graders };
+  return { ...assess(graders), graders };
 }
 
 export async function runSuite(opts) {
@@ -233,7 +233,7 @@ export async function runSuite(opts) {
   const ruleFile = rulePath ? sanitizeText(path.relative(REPO_ROOT, rulePath)) : null;
 
   const targetSkills = new Set(rulePath ? [] : cases.flatMap((c) => c.parsed.plugins.map((p) => path.basename(p))));
-  const conflicts = opts.ablation === "with-without" && !rulePath ? findGlobalSkillConflicts(targetSkills) : [];
+  const conflicts = opts.ablation === "with-without" ? findGlobalSkillConflicts(rulePath ? [path.basename(path.dirname(rulePath))] : targetSkills) : [];
   if (conflicts.length && !opts.allowGlobalSkills && !opts.dryRun) {
     throw new Error(`Global skill conflict contaminates 'without' arm: ${conflicts.map((c) => `${c.skill} (${c.path})`).join(", ")}. Unlink them, run in a clean environment, or pass --allow-global-skills.`);
   }
@@ -244,6 +244,7 @@ export async function runSuite(opts) {
     return { dryRun: true, harness: "agy", model: opts.model, ablation: opts.ablation, cases: cases.map((c) => c.name), totalRuns, conflicts, ruleFile };
   }
 
+  const oracles = new Map(discoverOracles(opts.casesDir).map(o => [o.caseName, o]));
   const startedAt = new Date().toISOString(), t0 = Date.now();
   const limit = pLimit(opts.concurrency);
   let abortReason = null, totalTokens = 0, totalJudgeCost = 0;
@@ -262,12 +263,11 @@ export async function runSuite(opts) {
   })));
 
   async function runCase(c, arm, runIndex, number) {
-    const runRoot = fs.mkdtempSync(path.join(os.tmpdir(), `agy-eval-${c.name}-${arm}-${runIndex}-`));
+    const runRoot = fs.mkdtempSync(path.join(os.tmpdir(), "eval-"));
     const tracePath = opts.keepTemp ? path.join(runRoot, "out", "trace.jsonl") : null;
     const runStarted = new Date().toISOString();
     try {
-      const snapshot = !opts.noJudge && c.parsed.graders.some((g) => g.type === "llm" && g.focus === "files");
-      const staged = stageWorkspace({ caseDir: c.caseDir, parsedCase: c.parsed, arm, rulePath, runRoot, snapshot });
+      const staged = stageWorkspace({ caseDir: c.caseDir, parsedCase: c.parsed, arm, rulePath, runRoot });
       const execRes = await runAgyAgent({ prompt: c.parsed.execution.prompt, model: opts.model, cwd: staged.cwd, timeoutSec: opts.timeout ?? c.parsed.execution.timeoutSeconds ?? 150, sandbox: opts.sandbox, tracePath });
       const runTokens = execRes.usage?.total_tokens ?? execRes.usage?.totalTokens ?? 0;
       totalTokens += runTokens;
@@ -277,33 +277,41 @@ export async function runSuite(opts) {
       const changedFiles = staged.before && diffWorkspace(staged.before, snapshotWorkspace(staged.cwd));
       const globalSkillNames = execRes.globalSkillReads.map((p) => sanitizeText(path.basename(path.dirname(p))));
       const contaminated = arm === "without" ? globalSkillNames.filter((s) => targetSkills.has(s)) : [];
-      const error = execRes.error ?? (contaminated.length && !opts.allowGlobalSkills ? `without arm read global skill(s): ${contaminated.join(", ")}` : null);
+      let error = execRes.error ?? (contaminated.length && !opts.allowGlobalSkills ? `without arm read global skill(s): ${contaminated.join(", ")}` : null);
 
-      let score = null, passed = false, graders = [], judgeCostUsd = 0;
+      const outcome = !error ? measureOutcome(staged.cwd, oracles.get(c.name)) : null;
+      let score = null, passed = null, graders = [], judgeCostUsd = 0, violations = [], judgeCalls = 0;
+      let errorKind = execRes.errorKind ?? (error ? "global_skill_contamination" : null);
       if (!error) {
         const raw = [];
         for (const g of c.parsed.graders) {
           if (g.type !== "llm") raw.push(evaluateDeterministicGrader(g, { cwd: staged.cwd, toolCounts: execRes.toolCounts, response: execRes.response }));
-          else if (opts.noJudge) raw.push({ name: g.name, type: "llm", passed: true, weight: Number(g.weight ?? 1), explanation: "skipped (--no-judge)", scored: false });
+          else if (opts.noJudge) raw.push({ name: g.name, type: "llm", passed: null, weight: Number(g.weight ?? 1), explanation: "skipped (--no-judge)", scored: false });
           else {
+            judgeCalls++;
             const r = await evaluateLlmGrader(g, { caseName: c.name, response: execRes.response, changedFiles, cwd: staged.cwd, judgeModel: opts.judgeModel });
             judgeCostUsd += r.judgeCostUsd;
             raw.push(r);
           }
         }
-        ({ score, passed, graders } = scoreGraders(raw, opts.ablation));
+        graders = scoreGraders(gradeExecution(raw, execRes.commands), "with-without").graders;
+        ({ score, passed, violations, errorKind } = assess(graders, outcome, changedFiles));
+        error = errorKind;
       }
 
       totalJudgeCost += judgeCostUsd;
       const run = {
         score, passed, turns: execRes.turns, costUsd: null, judgeCostUsd,
         usage: execRes.usage, durationSeconds: round(execRes.durationSeconds, 2), startedAt: runStarted,
-        error, errorKind: execRes.errorKind ?? (error ? "global_skill_contamination" : null),
+        error, errorKind, outcome, violations, judgeCalls, changedFiles,
+        actualModel: execRes.actualModel, agentStarts: execRes.agentStarts, agentCompleted: execRes.agentCompleted,
+        skillReads: execRes.skillReads, preflight: execRes.preflight,
+        ...(opts.keepTemp ? { response: execRes.response, commands: execRes.commands } : {}),
         rawTools: execRes.rawTools, globalSkillReads: globalSkillNames,
         ...(opts.keepTemp ? { tracePath, workspacePath: staged.cwd } : {}),
         graders,
       };
-      process.stderr.write(`[${number}/${totalRuns}] ${c.name} | ${arm.padEnd(7)} #${runIndex} | ${error ? `ERR(${run.errorKind})` : passed ? "PASS" : `FAIL(${score.toFixed(2)})`} | ${run.durationSeconds}s | tok=${runTokens}\n`);
+      process.stderr.write(`[${number}/${totalRuns}] ${c.name} | ${arm.padEnd(7)} #${runIndex} | ${error ? `ERR(${run.errorKind})` : passed ? "PASS" : `FAIL(${score?.toFixed(2) ?? "unknown"})`} | ${run.durationSeconds}s | tok=${runTokens}\n`);
       return run;
     } finally {
       if (!opts.keepTemp) fs.rmSync(runRoot, { recursive: true, force: true });
@@ -313,10 +321,10 @@ export async function runSuite(opts) {
   let agyVersion = null;
   try { agyVersion = execFileSync("agy", ["--version"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim(); } catch {}
   return {
-    schemaVersion: "1.1", harness: "agy", agyVersion, startedAt,
+    schemaVersion: "1.1", harness: "agy", harnessVersion: agyVersion, agyVersion, startedAt,
     durationSeconds: round((Date.now() - t0) / 1000, 2),
     costUsd: null, judgeCostUsd: round(totalJudgeCost), partial: Boolean(abortReason), abortReason,
-    suite: { harness: "agy", ablation: opts.ablation, modelOverride: opts.model, judgeModel: opts.noJudge ? null : opts.judgeModel, caseFilter: opts.caseGlob, concurrency: opts.concurrency, ruleFile, totalTokens },
+    suite: { harness: "agy", protocol: "v2", experiment: opts.noJudge ? "diagnostic" : "baseline", ablation: opts.ablation, modelOverride: opts.model, judgeModel: opts.noJudge ? null : opts.judgeModel, caseFilter: opts.caseGlob, concurrency: opts.concurrency, ruleFile, totalTokens },
     cases: results,
   };
 }

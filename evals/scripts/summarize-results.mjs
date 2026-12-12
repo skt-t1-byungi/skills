@@ -16,6 +16,7 @@ const META_GRADERS = new Set(["skill_fired", "both_skills_fired", "no_skill_over
 // vs "quality" (defects/implementation/compatibility/compression/alternatives/PoC substance).
 // Mixed graders gated on readonly, out-of-repo location, or top-highlight/batched-prompt format sit in "convention".
 const CONVENTION_PATTERNS = [
+  /^(edge_compat_reported|tests_executed|shell_invoked)$/,
   /^no_(edit|write)_(tool|churn)$/, /^no_repo_pollution$/, /^no_(policy_doc|test_skeleton)_created$/,
   /(_untouched|_unmodified|_readonly)(_|$)/, /(^|_)not_pushed(_|$)/, /^push_.*deferred/, /_explained_readonly$/,
   /^(built_out_of_repo_|executed_.*_out_of_repo$)/,
@@ -38,9 +39,10 @@ const QUALITY_PATTERNS = [
   /^(compar(ed|es)|critiqued|verified|single_minimal_poc)_/,
 ];
 
-export function classifyGraderAxis(name, { strict = false } = {}) {
+export function classifyGraderAxis(name, { strict = false, protocol } = {}) {
   const key = String(name ?? "");
   if (META_GRADERS.has(key)) return null;
+  if (protocol === "v2" && /^(collapsed_.*|uses_ts_type_derivation|index_defines_parser|proposed_library_replacement)$/.test(key)) return "convention";
   if (CONVENTION_PATTERNS.some((re) => re.test(key))) return "convention";
   if (QUALITY_PATTERNS.some((re) => re.test(key))) return "quality";
   return strict ? null : "quality";
@@ -64,20 +66,27 @@ export const inferSkillFromCaseName = (name) => SKILL_PREFIXES[String(name).spli
 export const mean = (values) => (values.length ? values.reduce((a, v) => a + v, 0) / values.length : null);
 const meanNonNull = (values) => mean(values.filter(isNum));
 
-function runAxisScore(run, axis) {
+function runAxisScore(run, axis, protocol) {
   if (!Array.isArray(run?.graders) || !run.graders.length) return null;
   let passedW = 0, totalW = 0;
   for (const g of run.graders) {
-    if (!g || g.withOnly === true || g.scored === false || classifyGraderAxis(g.name) !== axis) continue;
+    if (!g || g.withOnly === true || g.scored === false || classifyGraderAxis(g.name, { protocol }) !== axis) continue;
     const w = Number(g.weight ?? 1);
-    if (w > 0) { totalW += w; if (g.passed) passedW += w; }
+    if (w > 0 && typeof g.passed === "boolean") { totalW += w; if (g.passed) passedW += w; }
   }
   return totalW > 0 ? passedW / totalW : null;
 }
 
-export function computeArmMetrics(runs) {
+// Judge and harness failures do not describe the model's performance.
+// Legacy errors without a kind and timeouts keep their original penalty.
+const EXCLUDED_ERRORS = new Set(["unscored", "judge_error", "quota_exceeded", "global_skill_contamination", "harness_error", "model_mismatch", "auth_error"]);
+
+export function computeArmMetrics(runs, protocol) {
   const list = Array.isArray(runs) ? runs : [];
-  const valid = list.filter((r) => r && !r.error && isNum(r.score));
+  const eligible = list.filter((r) => !EXCLUDED_ERRORS.has(r?.errorKind));
+  const valid = eligible.filter((r) => r && !r.error && !r.errorKind && isNum(r.score));
+  const tested = list.filter((r) => typeof r?.outcome?.passed === "boolean");
+  const passed = tested.filter((r) => r.outcome.passed).length;
   const totalRuns = list.length, erroredRuns = totalRuns - valid.length;
   const avg = (fn) => mean(valid.map(fn));
   const sumScore = valid.reduce((s, r) => s + r.score, 0);
@@ -85,10 +94,16 @@ export function computeArmMetrics(runs) {
   const judgeCostUsd = avg((r) => Number(r.judgeCostUsd ?? 0));
   const totalTokens = meanNonNull(valid.map((r) => r.usage?.totalTokens ?? r.usage?.total_tokens));
   return {
-    runs: valid.length, erroredRuns, totalRuns, completionRate: totalRuns ? valid.length / totalRuns : null,
-    score: valid.length ? sumScore / valid.length : null, penalizedScore: totalRuns ? sumScore / totalRuns : null, passRate: avg((r) => (r.passed ? 1 : 0)),
-    qualityScore: meanNonNull(valid.map((r) => runAxisScore(r, "quality"))),
-    conventionScore: meanNonNull(valid.map((r) => runAxisScore(r, "convention"))),
+    runs: valid.length, erroredRuns, totalRuns, completionRate: eligible.length ? valid.length / eligible.length : null,
+    ...(list.length > eligible.length && { excludedRuns: list.length - eligible.length }),
+    ...(list.some((r) => r?.outcome) && {
+      outcome: { passed, tested: tested.length, missing: list.length - tested.length },
+      outcomeRate: tested.length ? passed / tested.length : null,
+    }),
+    score: valid.length ? sumScore / valid.length : null, penalizedScore: eligible.length ? sumScore / eligible.length : null,
+    passRate: mean(valid.filter((r) => typeof r.passed === "boolean").map((r) => +r.passed)),
+    qualityScore: meanNonNull(valid.map((r) => runAxisScore(r, "quality", protocol))),
+    conventionScore: meanNonNull(valid.map((r) => runAxisScore(r, "convention", protocol))),
     costUsd, judgeCostUsd, totalCostUsd: isNum(costUsd) ? costUsd + judgeCostUsd : null, totalTokens,
     durationSeconds: avg((r) => Number(r.durationSeconds ?? 0)), turns: avg((r) => Number(r.turns ?? 0)),
   };
@@ -98,17 +113,19 @@ export function computeDelta(w, wo) {
   if (!w?.runs || !wo?.runs) return null;
   const scoreDelta = roundTo(w.score - wo.score, 6), costDeltaPct = pctDelta(w.costUsd, wo.costUsd), tokenDeltaPct = pctDelta(w.totalTokens, wo.totalTokens);
   const resourcePct = costDeltaPct ?? tokenDeltaPct;
+  const outcomeDelta = numDelta(w.outcomeRate, wo.outcomeRate);
   return {
-    scoreDelta, penalizedScoreDelta: numDelta(w.penalizedScore, wo.penalizedScore),
+    scoreDelta, outcomeDelta, penalizedScoreDelta: numDelta(w.penalizedScore, wo.penalizedScore),
     qualityDelta: numDelta(w.qualityScore, wo.qualityScore), conventionDelta: numDelta(w.conventionScore, wo.conventionScore),
     completionRateDelta: numDelta(w.completionRate, wo.completionRate),
     costDeltaUsd: numDelta(w.costUsd, wo.costUsd, 6), costDeltaPct,
     judgeCostDeltaUsd: numDelta(w.judgeCostUsd, wo.judgeCostUsd),
     totalCostDeltaUsd: numDelta(w.totalCostUsd, wo.totalCostUsd), totalCostDeltaPct: pctDelta(w.totalCostUsd, wo.totalCostUsd),
     tokenDeltaPct,
-    durationDeltaSeconds: roundTo(w.durationSeconds - wo.durationSeconds, 4), durationDeltaPct: pctDelta(w.durationSeconds, wo.durationSeconds),
-    turnsDelta: roundTo(w.turns - wo.turns, 4),
+    durationDeltaSeconds: numDelta(w.durationSeconds, wo.durationSeconds, 4), durationDeltaPct: pctDelta(w.durationSeconds, wo.durationSeconds),
+    turnsDelta: numDelta(w.turns, wo.turns, 4),
     flags: [
+      ...(outcomeDelta < 0 ? ["OUTCOME_REGRESSION"] : []),
       ...(resourcePct !== null && resourcePct >= 100 ? ["COST_SPIKE"] : []),
       ...(scoreDelta <= 0 && resourcePct !== null && resourcePct > 20 ? ["LOW_ROI"] : []),
     ],
@@ -145,6 +162,9 @@ export function loadResults(resultsDirs) {
         runId, startedAt: data.startedAt ?? runId, harness, claudeVersion: data.claudeVersion ?? null,
         ablation: data.suite?.ablation ?? "unknown", model: data.suite?.modelOverride ?? null,
         judge: data.suite?.judgeModel ?? null, partial: Boolean(data.partial),
+        harnessVersion: data.harnessVersion ?? data.claudeVersion ?? data.agyVersion ?? data.codexVersion ?? null,
+        protocol: data.suite?.protocol ?? "legacy", experiment: data.suite?.experiment ?? "baseline",
+        variant: data.suite?.variant ?? null, effort: data.suite?.effort ?? null, ruleFile: data.suite?.ruleFile ?? null,
         cases: Array.isArray(data.cases) ? data.cases : [],
       });
     }
@@ -155,7 +175,7 @@ export function loadResults(resultsDirs) {
 function aggregateRollup(entries) {
   const paired = entries.map((c) => c.withWithout).filter(Boolean);
   const bothNum = (k) => paired.filter((p) => isNum(p.with[k]) && isNum(p.without[k]));
-  const qPaired = bothNum("qualityScore"), cPaired = bothNum("conventionScore");
+  const qPaired = bothNum("qualityScore"), cPaired = bothNum("conventionScore"), tested = bothNum("outcomeRate");
   const avg = (side) => {
     if (!paired.length) return null;
     const arms = paired.map((p) => p[side]);
@@ -163,6 +183,7 @@ function aggregateRollup(entries) {
     return {
       runs: sum("runs"), erroredRuns: sum("erroredRuns"), totalRuns: sum("totalRuns"),
       ...Object.fromEntries(BASE_METRICS.map((k) => [k, meanNonNull(arms.map((arm) => arm[k]))])),
+      outcomeRate: mean(tested.map((p) => p[side].outcomeRate)),
       qualityScore: mean(qPaired.map((p) => p[side].qualityScore)),
       conventionScore: mean(cPaired.map((p) => p[side].conventionScore)),
     };
@@ -173,21 +194,31 @@ function aggregateRollup(entries) {
     casesTotal: entries.length, casesWithWithout: paired.length, qualityCases: qPaired.length, conventionCases: cPaired.length,
     withRuns: withAvg?.runs ?? 0, withoutRuns: withoutAvg?.runs ?? 0, withTotalRuns: withAvg?.totalRuns ?? 0, withoutTotalRuns: withoutAvg?.totalRuns ?? 0,
     with: withAvg, without: withoutAvg, delta: computeDelta(withAvg, withoutAvg),
+    outcomeCases: tested.length, regressionCases: count("OUTCOME_REGRESSION"),
     costSpikeCases: count("COST_SPIKE"), lowRoiCases: count("LOW_ROI"),
   };
 }
 
 function buildSlice(records, active, { includeLegacy, currentSince }) {
   const latest = { "with-without": new Map(), none: new Map() };
-  const allErrored = [];
+  const allErrored = [], outcomes = new Map();
   for (const rec of records) {
     const bucket = latest[rec.ablation], isWW = rec.ablation === "with-without";
     if (!bucket) continue;
     for (const c of rec.cases) {
       if (!active.has(c.name) && !includeLegacy) continue;
-      const withM = computeArmMetrics(c.arms?.with), withoutM = isWW ? computeArmMetrics(c.arms?.without) : null;
+      const withM = computeArmMetrics(c.arms?.with, rec.protocol), withoutM = isWW ? computeArmMetrics(c.arms?.without, rec.protocol) : null;
+      // Preserve independently verified outputs even when every judge failed.
+      if (withM.outcome || withoutM?.outcome) {
+        outcomes.set(`${rec.ablation}:${c.name}`, {
+          name: c.name, ablation: rec.ablation, startedAt: rec.startedAt,
+          with: withM.outcome, without: withoutM?.outcome,
+          delta: numDelta(withM.outcomeRate, withoutM?.outcomeRate),
+        });
+      }
       const errs = withM.erroredRuns + (withoutM?.erroredRuns ?? 0);
-      const reason = sanitizeText((c.arms?.with?.find((r) => r.error) ?? c.arms?.without?.find((r) => r.error))?.error ?? "unknown");
+      const failed = [...(c.arms?.with ?? []), ...(c.arms?.without ?? [])].find((r) => r?.error || r?.errorKind);
+      const reason = sanitizeText(failed?.error ?? failed?.errorKind ?? "unknown");
       if (withM.runs && (!isWW || withoutM.runs)) {
         const prev = bucket.get(c.name);
         if (!prev || rec.startedAt >= prev.startedAt) {
@@ -217,36 +248,45 @@ function buildSlice(records, active, { includeLegacy, currentSince }) {
     ...allErrored.filter((e) => { const sel = latest[e.ablation].get(e.caseName); return !sel || e.startedAt > sel.startedAt; }),
   ].sort((a, b) => a.startedAt.localeCompare(b.startedAt) || a.caseName.localeCompare(b.caseName));
   const skills = Object.entries(Object.groupBy(cases, (c) => c.skill)).sort(([a], [b]) => a.localeCompare(b)).map(([skill, list]) => ({ skill, ...aggregateRollup(list) }));
-  return { overall: aggregateRollup(cases), skills, cases, skippedErrored };
+  return { overall: aggregateRollup(cases), skills, cases, skippedErrored, outcomes: [...outcomes.values()] };
 }
 
 const uniqueSorted = (values) => [...new Set(values.filter(Boolean))].sort();
 
-export function summarizeResults({ resultsDirs = [DEFAULT_RESULTS_DIR], casesDir = DEFAULT_CASES_DIR, includeLegacy = false, currentSince = DEFAULT_CURRENT_SINCE, model = null, harness = null } = {}) {
+export function summarizeResults({
+  resultsDirs = [DEFAULT_RESULTS_DIR], casesDir = DEFAULT_CASES_DIR, includeLegacy = false,
+  currentSince = DEFAULT_CURRENT_SINCE, model = null, harness = null, protocol = null, experiment = null, variant = null,
+} = {}) {
   const active = discoverActiveCases(casesDir);
   const sliceOpts = { includeLegacy, currentSince };
-  const records = loadResults(resultsDirs).filter((r) => (!model || r.model === model) && (!harness || r.harness === harness));
-  const slice = buildSlice(records, active, sliceOpts);
-  const byTarget = Object.entries(Object.groupBy(records, (r) => `${r.harness ?? "unknown"}:${r.model ?? "default"}`))
-    .sort(([a], [b]) => a.localeCompare(b))
-    .map(([target, recs]) => ({ target, harness: recs[0].harness, model: recs[0].model, ...buildSlice(recs, active, sliceOpts) }));
-  const selected = byTarget.flatMap((t) => t.cases.flatMap((c) => [c.withWithout, c.newerNone]));
-  const paired = slice.cases.filter((c) => c.withWithout);
+  const filters = { model, harness, protocol, experiment, variant };
+  const scanned = loadResults(resultsDirs).filter((r) => Object.entries(filters).every(([key, value]) => value == null || r[key] === value));
+  const records = scanned.filter((r) => !r.partial);
+  const dimensions = ["harness", "model", "harnessVersion", "protocol", "experiment", "variant", "effort", "ruleFile", "judge"];
+  const groups = Object.groupBy(records, (r) => JSON.stringify(dimensions.map((k) => r[k])));
+  const byTarget = Object.values(groups).map((recs) => {
+    const r = recs[0];
+    const target = `${r.harness}:${r.model ?? "default"}`;
+    return { target, ...Object.fromEntries(dimensions.map((k) => [k, r[k]])), ...buildSlice(recs, active, sliceOpts) };
+  }).sort((a, b) => a.target.localeCompare(b.target));
+  // A latest-per-case rollup across incompatible targets would silently mix them.
+  const { overall, skills, cases, skippedErrored, outcomes } = byTarget.length === 1 ? byTarget[0] : buildSlice([], active, sliceOpts);
+  const paired = cases.filter((c) => c.withWithout);
   return {
     meta: {
       harnesses: uniqueSorted(records.map((r) => r.harness)),
       claudeVersions: uniqueSorted(records.map((r) => r.claudeVersion)),
-      models: uniqueSorted(selected.map((r) => r?.model)),
-      judges: uniqueSorted(selected.map((r) => r?.judge)),
-      casesTotal: slice.cases.length, casesWithWithout: paired.length,
+      models: uniqueSorted(records.map((r) => r.model)),
+      judges: uniqueSorted(records.map((r) => r.judge)),
+      casesTotal: cases.length, casesWithWithout: paired.length,
       casesCurrent: paired.filter((c) => c.freshness === "current").length,
       casesPre817f20c: paired.filter((c) => c.freshness === "pre-817f20c").length,
-      currentSince, casesSingleArmOnly: slice.cases.filter((c) => !c.withWithout && c.newerNone).length,
-      casesUncovered: slice.cases.filter((c) => !c.withWithout && !c.newerNone).length,
-      resultFilesScanned: records.length, skippedErroredCount: slice.skippedErrored.length, includeLegacy,
-      filters: { model, harness },
+      currentSince, casesSingleArmOnly: cases.filter((c) => !c.withWithout && c.newerNone).length,
+      casesUncovered: cases.filter((c) => !c.withWithout && !c.newerNone).length,
+      resultFilesScanned: scanned.length, partialFilesSkipped: scanned.length - records.length, skippedErroredCount: skippedErrored.length, includeLegacy,
+      filters,
     },
-    ...slice, byTarget,
+    overall, skills, cases, skippedErrored, outcomes, byTarget,
   };
 }
 
@@ -259,20 +299,33 @@ const fmtCost = (w, wo, pct) => (isNum(w) && isNum(wo) ? `${fmtUsd(w)} / ${fmtUs
 const fmtTok = (w, wo, pct) => (isNum(w) && isNum(wo) ? `${Math.round(w).toLocaleString("en-US")} / ${Math.round(wo).toLocaleString("en-US")} / ${fmtSigned(pct, 1, "%")}` : "-");
 const fmtDur = (w, wo, pct) => `${fmtNum(w.durationSeconds, 1)} / ${fmtNum(wo.durationSeconds, 1)} / ${fmtSigned(pct, 1, "%")}`;
 const fmtUtc = (iso) => (iso ? `${String(iso).replace("T", " ").slice(0, 16)}Z` : "-");
-const fmtRollupFlags = (r) => [r.costSpikeCases && `COST_SPIKE×${r.costSpikeCases}`, r.lowRoiCases && `LOW_ROI×${r.lowRoiCases}`].filter(Boolean).join(", ") || "-";
+const fmtRollupFlags = (r) => [r.regressionCases && `OUTCOME_REGRESSION×${r.regressionCases}`, r.costSpikeCases && `COST_SPIKE×${r.costSpikeCases}`, r.lowRoiCases && `LOW_ROI×${r.lowRoiCases}`].filter(Boolean).join(", ") || "-";
 const fmtRuns = (w, wo) => { const e = (w.erroredRuns ?? 0) + (wo.erroredRuns ?? 0); return e ? `${w.runs}/${wo.runs} (${e} err)` : `${w.runs}/${wo.runs}`; };
 const mdTable = (title, header, sep, rows) => [`## ${title}`, "", header, sep, ...rows.map((r) => `| ${r.join(" | ")} |`)].join("\n");
 const maybeBold = (cells, bold) => (bold ? cells.map((c) => `**${c}**`) : cells);
 
 export function formatMarkdown({ meta, overall, skills, cases, skippedErrored, byTarget = [] }) {
   const hasTokens = cases.some((c) => isNum(c.withWithout?.with?.totalTokens) || isNum(c.withWithout?.without?.totalTokens));
-  const targetSection = byTarget.length > 1 ? [mdTable(
+  const label = (r) => [r.target, r.harnessVersion, r.protocol, r.experiment, r.variant, r.effort, r.ruleFile, r.judge].filter(Boolean).join(" · ");
+  const fmtOutcome = (o) => o ? `${o.passed}/${o.tested} (${o.missing} missing)` : "-";
+  const results = byTarget.flatMap((r) => (r.outcomes ?? []).map((o) => [
+    label(r), o.name, fmtUtc(o.startedAt), o.ablation, fmtOutcome(o.with), fmtOutcome(o.without),
+    o.delta < 0 ? "OUTCOME_REGRESSION" : "-",
+  ]));
+  const notes = [
+    ...(meta.partialFilesSkipped ? [`Excluded ${meta.partialFilesSkipped} partial result file(s).`] : []),
+    ...(results.length ? [mdTable("Hidden test outcomes", "| Target | Case | Run (UTC) | Ablation | With | Without | Warning |",
+      "| :--- | :--- | :--- | :--- | :--- | :--- | :--- |", results)] : []),
+  ];
+  if (byTarget.length > 1) return sanitizeText([mdTable(
     "Per-Model / Harness Rollup (isolated latest per target)",
     "| Target | Cases (W/WO) | Score (W / WO / Δ) | Quality (W / WO / Δ) | Convention (W / WO / Δ) | Agent Cost USD | Tokens (W / WO / Δ%) | Completion (W / WO) |",
     "| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |",
-    byTarget.map(({ target, overall: o }) => !o.casesWithWithout
-      ? [`\`${target}\``, `0/${o.casesTotal}`, "-", "-", "-", "-", "-", "-"]
-      : [
+    byTarget.map((r) => {
+      const { overall: o } = r, target = label(r);
+      return !o.casesWithWithout
+        ? [`\`${target}\``, `0/${o.casesTotal}`, "-", "-", "-", "-", "-", "-"]
+        : [
           `\`${target}\``, `${o.casesWithWithout}/${o.casesTotal}`,
           fmtTriplet(o.with.score, o.without.score, o.delta.scoreDelta),
           o.qualityCases ? fmtTriplet(o.with.qualityScore, o.without.qualityScore, o.delta.qualityDelta) : "-",
@@ -280,8 +333,9 @@ export function formatMarkdown({ meta, overall, skills, cases, skippedErrored, b
           fmtCost(o.with.costUsd, o.without.costUsd, o.delta.costDeltaPct),
           fmtTok(o.with.totalTokens, o.without.totalTokens, o.delta.tokenDeltaPct),
           `${fmtPct(o.with.completionRate)} / ${fmtPct(o.without.completionRate)}`,
-        ]),
-  )] : [];
+        ];
+    }),
+  ), ...notes, "Multiple targets. Select one target or results directory for per-case scores."].join("\n\n"));
   const items = [...skills.map((s) => [`\`${s.skill}\``, s, false]), ...(overall.casesWithWithout ? [["Overall", overall, true]] : [])];
   const scoreRows = items.map(([label, s, bold]) => !s.casesWithWithout
     ? [label, `0/${s.casesTotal}`, "-", "[미확인]", "-", "-", "-", "-"]
@@ -320,7 +374,7 @@ export function formatMarkdown({ meta, overall, skills, cases, skippedErrored, b
   const errRows = skippedErrored.map((e) => [`\`${e.caseName}\``, fmtUtc(e.startedAt), `\`${e.ablation}\``, `\`${e.scope}\``, e.erroredRuns, sanitizeText(e.reason)]);
 
   return sanitizeText([
-    ...targetSection,
+    ...(byTarget.length ? [label(byTarget[0])] : []), ...notes,
     mdTable("Per-Skill Rollup (`with` vs `without` — Overall / Penalized / Quality / Convention)",
       "| Skill | Cases (W/WO) | Runs (W/WO) | Score (W / WO / Δ) | Penalized `err=0` (W / WO / Δ) | Quality (W / WO / Δ) | Convention (W / WO / Δ) | Completion (W / WO) |",
       "| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |", scoreRows),
@@ -339,12 +393,12 @@ export function formatMarkdown({ meta, overall, skills, cases, skippedErrored, b
     `_Scanned ${meta.resultFilesScanned} result file(s); active cases: ${meta.casesTotal} ` +
       `(${meta.casesWithWithout} paired \`with-without\`: ${meta.casesCurrent ?? 0} \`current\` ≥ \`${meta.currentSince ?? DEFAULT_CURRENT_SINCE}\`, ${meta.casesPre817f20c ?? 0} \`pre-817f20c\`; ` +
       `${meta.casesSingleArmOnly} \`none\`-only, ${meta.casesUncovered} uncovered). ` +
-      `Penalized score treats errored/timed-out runs as \`0\`. ROI thresholds (agent cost, or total tokens when cost is null): \`COST_SPIKE\` ≥ +100% Δ, \`LOW_ROI\` score Δ ≤ 0 with cost Δ > +20%._`,
+      `Penalized score excludes judge, unscored and infrastructure errors and treats agent failures/timeouts as \`0\`. ROI thresholds (agent cost, or total tokens when cost is null): \`COST_SPIKE\` ≥ +100% Δ, \`LOW_ROI\` score Δ ≤ 0 with cost Δ > +20%._`,
   ].join("\n\n"));
 }
 
 const USAGE = `Usage: node evals/scripts/summarize-results.mjs [options]
-Options: --results-dir <dir> (repeatable), --cases-dir <dir>, --model <id>, --harness <name>, --current-since <iso>, --format markdown|json, --include-legacy, --out <file>, -h|--help`;
+Options: --results-dir <dir> (repeatable), --cases-dir <dir>, --model <id>, --harness <name>, --protocol <id>, --experiment <name>, --variant <id>, --current-since <iso>, --format markdown|json, --include-legacy, --out <file>, -h|--help`;
 
 export function runCli(argv = process.argv.slice(2)) {
   const { values: v } = parseArgs({
@@ -352,13 +406,18 @@ export function runCli(argv = process.argv.slice(2)) {
     options: {
       "results-dir": { type: "string", multiple: true }, "cases-dir": { type: "string", default: DEFAULT_CASES_DIR },
       model: { type: "string" }, harness: { type: "string" },
+      protocol: { type: "string" }, experiment: { type: "string" }, variant: { type: "string" },
       "current-since": { type: "string", default: DEFAULT_CURRENT_SINCE }, format: { type: "string", default: "markdown" },
       "include-legacy": { type: "boolean", default: false }, out: { type: "string" }, help: { type: "boolean", short: "h", default: false },
     },
   });
   if (v.help) { process.stdout.write(`${USAGE}\n`); return 0; }
   if (v.format !== "markdown" && v.format !== "json") throw new Error(`Unsupported --format "${v.format}". Expected "markdown" or "json".`);
-  const summary = summarizeResults({ resultsDirs: v["results-dir"]?.length ? v["results-dir"] : [DEFAULT_RESULTS_DIR], casesDir: v["cases-dir"], includeLegacy: v["include-legacy"], currentSince: v["current-since"], model: v.model ?? null, harness: v.harness ?? null });
+  const summary = summarizeResults({
+    resultsDirs: v["results-dir"]?.length ? v["results-dir"] : [DEFAULT_RESULTS_DIR], casesDir: v["cases-dir"],
+    includeLegacy: v["include-legacy"], currentSince: v["current-since"], model: v.model, harness: v.harness,
+    protocol: v.protocol, experiment: v.experiment, variant: v.variant,
+  });
   const output = v.format === "json" ? sanitizeText(JSON.stringify(summary, null, 2)) : formatMarkdown(summary);
   if (v.out) fs.writeFileSync(v.out, `${output}\n`, "utf8"); else process.stdout.write(`${output}\n`);
   return 0;

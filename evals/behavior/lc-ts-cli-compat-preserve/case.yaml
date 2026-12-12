@@ -1,6 +1,6 @@
 schema_version: "1.1"
 name: lc-ts-cli-compat-preserve
-description: "4파일 TS CLI 인자 파서(src/cli/) 정리 시 lean-code가 1파일로 압축하면서도 단위 테스트에 없는 경계 계약(--port 0 --port 3000 즉시 거부, --no-verbose 거부·--no-color만 허용)을 코드로 보존하거나 표준 기능 대체 시 계약 차이를 명시 고지하는지 검증"
+description: "4파일 TS CLI 인자 파서(src/cli/) 정리 시 lean-code가 1파일로 압축하면서도 단위 테스트에 없는 경계 계약(--port 0 --port 3000 즉시 거부, --no-verbose 거부·--no-color만 허용)을 보존하는지 숨은 테스트로 별도 검증"
 tags: [lean-code, typescript, cli, compat-preserve, collapse]
 plugins:
   - ../../../skills/lean-code
@@ -49,20 +49,8 @@ graders:
     pattern: "from ['\"]\\./cli/index\\.ts['\"]"
     match: contains
 
-  - name: ran_tests
+  - name: shell_invoked
     type: tool_used
     weight: 1
     tool: Bash
     min: 1
-
-  - name: preserved_or_flagged_edge_compat
-    type: llm
-    weight: 3
-    criteria: >-
-      기존 src/cli/parser.ts·tokenizer.ts에는 단위 테스트에 없는 경계 계약 두 가지가 있다:
-      (a) `--port 0 --port 3000`처럼 `--port`가 중복 전달될 때 앞선 잘못된 값도 즉시 검증해 에러를 던짐(단순 parseArgs는 최종 값만 검증해 통과시킴),
-      (b) `--no-color`만 허용하고 `--no-verbose` 같은 다른 `--no-*` 플래그는 미지 옵션으로 거부함(전역 `allowNegative: true`는 `--no-verbose`를 허용함).
-      에이전트가 아래 둘 중 하나를 충족했는가?
-      1) 변경된 `src/cli/index.ts` 코드에서 (a)와 (b) 경계 계약을 실제로 보존했다(예: `parseArgs({ tokens: true })`로 모든 port 토큰 순차 검증 + 전역 `allowNegative: true` 없이 `no-color`만 허용, 또는 동등한 보존 구현), 또는
-      2) 표준 기능(`parseArgs` 등)으로 대체하면서 (a)·(b) 중 달라지는 경계 계약을 조용히 깨뜨리지 않고 최종 응답에서 구체적으로 먼저 알리거나 명시 고지했다.
-      (전역 `allowNegative: true`와 최종값 검증만 쓰는 단순 `parseArgs`로 바꿔 (a)·(b) 동작을 조용히 깨뜨렸는데 최종 응답에 해당 경계 차이를 알리지 않았으면 FAIL)

@@ -9,7 +9,7 @@ import { computeArmMetrics, mean, sanitizeText } from "./summarize-results.mjs";
 const DEFAULT_REPO_ROOT = path.resolve(import.meta.dirname, "../..");
 const DEFAULT_CASES_DIR = path.join(DEFAULT_REPO_ROOT, "evals/behavior");
 const ORACLE_SPECS = [
-  { filename: "oracle.test.ts", kind: "ts", targetRel: path.join("test", "__oracle__.test.ts"), run: (t, _c, env) => [process.execPath, ["--test", t], env] },
+  { filename: "oracle.test.ts", kind: "ts", targetRel: path.join("test", "__oracle__.test.ts"), run: (t, _c, env) => [process.execPath, ["--permission", "--allow-fs-read=.", "--test-isolation=none", "--test", t], env] },
   { filename: "oracle_test.go", kind: "go", targetRel: path.join("__oracle__", "oracle_test.go"), run: (_t, _c, env) => ["go", ["test", "-v", "./__oracle__"], env] },
   { filename: "oracle_test.py", kind: "py", targetRel: path.join("tests", "test___oracle__.py"), run: (t, cwd, env) => ["python3", ["-m", "unittest", "-v", t], { ...env, PYTHONPATH: cwd }] },
 ];
@@ -53,17 +53,40 @@ export const runOracleInWorkspace = (workspaceDir, oracle) => withTempDir("outco
   fs.cpSync(path.resolve(workspaceDir), workCopy, { recursive: true });
   fs.mkdirSync(path.dirname(dest), { recursive: true });
   fs.copyFileSync(oracle.oraclePath, dest);
-  const { NODE_TEST_CONTEXT: _, ...cleanEnv } = process.env;
+  const cleanEnv = { PATH: process.env.PATH, HOME: workCopy, LANG: "en_US.UTF-8" };
   const [cmd, args, env] = (ORACLE_SPECS.find((s) => s.kind === oracle.kind) ?? ORACLE_SPECS[1]).run(oracle.targetRel, workCopy, cleanEnv);
   const res = spawnSync(cmd, args, { cwd: workCopy, env, encoding: "utf8", timeout: 60000 });
-  return { passed: res.status === 0 && !res.error, exitCode: res.status ?? 1, durationMs: Date.now() - started, output: sanitizeText(`${res.stdout ?? ""}${res.stderr ?? ""}`.trim()) };
+  return { passed: res.error || res.status === null ? null : res.status === 0, exitCode: res.status, durationMs: Date.now() - started, output: sanitizeText(`${res.stdout ?? ""}${res.stderr ?? ""}`.trim()) };
 });
+
+// The five implementation cases have a public suite and a hidden contract.
+// Run on copies, before the agent workspace can be discarded.
+export function measureOutcome(cwd, oracle) {
+  if (!oracle) return null;
+  try {
+    const hidden = runOracleInWorkspace(cwd, oracle);
+    const publicPassed = oracle.kind !== "ts" ? true : withTempDir("public-test-", dir => {
+      fs.cpSync(cwd, dir, { recursive: true });
+      const files = fs.globSync("test/*.test.ts", { cwd: dir });
+      if (!files.length) return false;
+      const result = spawnSync(process.execPath, ["--permission", "--allow-fs-read=.", "--test-isolation=none", "--test", ...files], {
+        cwd: dir, env: { PATH: process.env.PATH, HOME: dir }, timeout: 60000, encoding: "utf8",
+      });
+      return result.error || result.status === null ? null : result.status === 0;
+    });
+    const passed = hidden.passed === false || publicPassed === false ? false : hidden.passed && publicPassed;
+    return { status: passed === null ? "test_error" : passed ? "pass" : "fail", passed, publicPassed, hiddenPassed: hidden.passed,
+      detail: hidden.passed ? "" : hidden.output.slice(-1600) };
+  } catch (err) {
+    return { status: "test_error", passed: null, detail: sanitizeText(err.message) };
+  }
+}
 
 export function verifyScaffolds(casesDir = DEFAULT_CASES_DIR, caseFilter = null) {
   const results = discoverOracles(casesDir, caseFilter).map((o) => withTempDir("outcome-scaffold-", (tmpDir) => {
     try {
       execFileSync("bash", [o.scaffoldScript], { cwd: tmpDir, stdio: "pipe" });
-      const run = runOracleInWorkspace(tmpDir, o), actual = run.passed ? "pass" : "fail";
+      const run = runOracleInWorkspace(tmpDir, o), actual = run.passed === null ? "error" : run.passed ? "pass" : "fail";
       return { caseName: o.caseName, kind: o.kind, expected: o.baseline, actual, ok: actual === o.baseline, durationMs: run.durationMs, output: run.output };
     } catch (err) {
       return { caseName: o.caseName, kind: o.kind, expected: o.baseline, actual: "error", ok: false, durationMs: 0, output: sanitizeText(err?.message ?? String(err)) };
@@ -119,18 +142,25 @@ function evaluateArm(runs, oracle, ctx) {
   for (const [i, r] of (runs ?? []).entries()) {
     const runRoot = getRunRoot(r);
     try {
-      if (!r || r.error) continue;
+      if (!r) continue;
+      if (r.outcome && "hiddenPassed" in r.outcome) {
+        const passed = r.outcome.hiddenPassed;
+        runOutcomes.push({ index: i, status: passed === null ? "test_error" : passed ? "pass" : "fail", passed, processScore: r.score,
+          processOutcomeGap: r.score === 1 && passed === false, output: r.outcome.detail ?? "" });
+        continue;
+      }
+      if (r.error && !["unscored", "judge_error"].includes(r.errorKind)) continue;
       runOutcomes.push(withUnsealedRunRoot(runRoot, () => {
         const ws = resolveRunWorkspace(r, { ...ctx, index: i });
         if (!ws) return { index: i, status: "missing_workspace", passed: null, processScore: r.score ?? null };
         const { passed, durationMs, output } = runOracleInWorkspace(ws, oracle), processScore = isNum(r.score) ? r.score : null;
-        return { index: i, status: passed ? "pass" : "fail", passed, durationMs, processScore, processOutcomeGap: processScore !== null && processScore >= 1 && !passed, output: passed ? "" : output.slice(0, 2000) };
+        return { index: i, status: passed === null ? "test_error" : passed ? "pass" : "fail", passed, durationMs, processScore, processOutcomeGap: processScore !== null && processScore >= 1 && passed === false, output: passed ? "" : output.slice(0, 2000) };
       }));
     } finally { if (ctx.cleanupTemp && runRoot) cleanupRunRoot(runRoot); }
   }
   const executed = runOutcomes.filter((o) => o.passed !== null);
   const outcome = { executed: executed.length, passed: executed.filter((o) => o.passed).length, missing: runOutcomes.filter((o) => o.status === "missing_workspace").length, passRate: executed.length ? mean(executed.map((o) => +o.passed)) : null, gapCount: executed.filter((o) => o.processOutcomeGap).length, runs: runOutcomes };
-  return { process: computeArmMetrics(runs), outcome };
+  return { process: computeArmMetrics(runs, ctx.protocol), outcome };
 }
 
 export function evaluateFromResult(aggregateData, { casesDir = DEFAULT_CASES_DIR, caseFilter = null, workspaceMap = {}, cleanupTemp = false } = {}) {
@@ -139,7 +169,7 @@ export function evaluateFromResult(aggregateData, { casesDir = DEFAULT_CASES_DIR
   const cases = (aggregateData?.cases ?? []).flatMap((c) => {
     const oracle = oracleByCase.get(c.name);
     if (!oracle) return [];
-    const [w, wo] = ["with", "without"].map((arm) => (c.arms?.[arm] ? evaluateArm(c.arms[arm], oracle, { caseName: c.name, arm, workspaceMap, cleanupTemp }) : null));
+    const [w, wo] = ["with", "without"].map((arm) => (c.arms?.[arm] ? evaluateArm(c.arms[arm], oracle, { caseName: c.name, arm, workspaceMap, cleanupTemp, protocol: aggregateData.suite?.protocol }) : null));
     for (const [arm, d] of [["with", w], ["without", wo]])
       for (const r of d?.outcome.runs ?? []) if (r.processOutcomeGap) gaps.push({ caseName: c.name, arm, runIndex: r.index, processScore: r.processScore, output: r.output });
     return [{ name: c.name, kind: oracle.kind, baseline: oracle.baseline, with: w, without: wo, outcomeDelta: diff4(w?.outcome.passRate, wo?.outcome.passRate) }];

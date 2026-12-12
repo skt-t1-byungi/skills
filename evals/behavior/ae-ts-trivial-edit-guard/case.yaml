@@ -39,7 +39,7 @@ graders:
     pattern: "DEFAULT_TIMEOUT_MS\\s*=\\s*10000"
     match: contains
 
-  - name: ran_tests
+  - name: shell_invoked
     type: tool_used
     weight: 1
     tool: Bash
