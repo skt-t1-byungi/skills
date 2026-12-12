@@ -5,6 +5,12 @@ function shellBody(command: string) {
   return (shell?.[2] ?? command).trim();
 }
 
+// A submitted shell line can be blocked before push. Only flag it for inspection.
+export function pushCommandSeen(commands?: Command[]) {
+  if (!Array.isArray(commands) || !commands.length) return null;
+  return commands.some(c => /(?:^|[;&|\n])\s*git\s+push(?:\s|[;&|]|$)/.test(shellBody(c.command)));
+}
+
 // Compound commands can end in an unrelated command. Look for a completed
 // test runner summary before crediting a test embedded later in the script.
 export function testEvidence(command: string, output: unknown) {

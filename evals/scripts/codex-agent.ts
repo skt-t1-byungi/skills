@@ -52,12 +52,15 @@ export function parseCodexStream(ndjson: string, {
       if (typeof command !== "string") { invalid = true; continue; }
       review.shell(command, position);
       commands.push({ command, ...testEvidence(command, item.aggregated_output), exitCode: Number.isInteger(item.exit_code) ? item.exit_code : null });
-      if (item.exit_code === 0 && /\b(cat|head|more|sed|tail|bat|less|awk)\s/.test(command)) {
-        for (const name of SKILLS) {
-          const header = command.includes("SKILL.md") && String(item.aggregated_output).split(/\r?\n/).includes("name: " + name);
-          const direct = command.split(/[;&|\n]/).some(part =>
-            /\b(cat|head|more|sed|tail|bat|less|awk)\s/.test(part) && part.includes("/" + name + "/SKILL.md"));
-          if (header || direct) skills.add(name);
+      const reads = command.split(/[;&|\n]/).filter(part =>
+        part.includes("SKILL.md") && /\b(cat|head|more|sed|tail|bat|less|awk)\s/.test(part));
+      if (reads.length) {
+        // A later command can fail after cat has already returned the skill.
+        const headers = String(item.aggregated_output).matchAll(/^---\r?\nname: ([\w-]+)\r?$/gm);
+        for (const [, name] of headers) if (SKILLS.includes(name)) skills.add(name);
+        // A compound command can also hide a failed read behind a successful exit.
+        if (item.exit_code === 0 && !/[;&|\n]/.test(command)) {
+          for (const name of SKILLS) if (command.includes("/" + name + "/SKILL.md")) skills.add(name);
         }
       }
     }
