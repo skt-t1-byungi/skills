@@ -1,0 +1,69 @@
+#!/usr/bin/env node
+// Convert a local, trusted plugin eval --keep-temp result without modifying
+// Claude's report or rerunning the model. Preserve the native fields separately.
+import fs from "node:fs";
+import path from "node:path";
+import { assess, gradeExecution } from "./assessment.ts";
+import { traceEvidence } from "./trace-evidence.ts";
+import { discoverOracles, measureOutcome, resolveRunWorkspace, withUnsealedRunRoot } from "./run-outcome-eval.mjs";
+
+type Grader = Parameters<typeof gradeExecution>[0][number] & { judgeVotes?: boolean[] };
+type NativeRun = { tracePath?: string, costUsd?: number, judgeCostUsd?: number, error?: string,
+  skippedPaidGraders?: boolean, graders: Grader[], score?: number, passed?: boolean };
+
+export function normalizeRun(run: NativeRun, trace: string, outcome: ReturnType<typeof measureOutcome>, model?: string) {
+  const evidence = traceEvidence("claude", trace);
+  const events = trace.trim().split("\n").filter(Boolean).map(line => JSON.parse(line));
+  const last = events.findLast(e => e.type === "result" && !e.parent_tool_use_id);
+  const usage = last?.usage;
+  const tokens = [usage?.input_tokens, usage?.output_tokens, usage?.cache_creation_input_tokens ?? 0, usage?.cache_read_input_tokens ?? 0];
+  const graders = gradeExecution(run.graders.map(g => {
+    if (g.name === "skill_fired") return { ...g, scored: false, withOnly: true };
+    if (g.judgeVotes && (!g.judgeVotes.length || !g.judgeVotes.every(v => typeof v === "boolean"))) {
+      return { ...g, errorKind: "judge_error", scored: false, passed: null };
+    }
+    return g;
+  }), evidence.commands);
+  const assessment = assess(graders, outcome);
+  const errorKind = run.error || !last || last.is_error ? "harness_error"
+    : !evidence.actualModel ? "unverified_model" : model && model !== evidence.actualModel ? "model_mismatch"
+    : run.skippedPaidGraders ? "unscored" : assessment.errorKind;
+  return {
+    ...run, ...evidence, ...assessment, graders, outcome,
+    native: { score: run.score, passed: run.passed, costUsd: run.costUsd },
+    score: errorKind ? null : assessment.score, passed: errorKind ? null : assessment.passed,
+    error: run.error || errorKind, errorKind,
+    // The plugin's run cost already includes the judge. The trace's result excludes it.
+    costUsd: last?.total_cost_usd ?? null,
+    usage: tokens.every(Number.isSafeInteger) ? { ...usage, total_tokens: tokens.reduce((a,b) => a+b,0) } : null,
+    judgeVotes: graders.reduce((sum,g) => sum + (g.judgeVotes?.length ?? 0), 0),
+  };
+}
+
+export function normalizeClaude(data: { suite: { modelOverride?: string }, claudeVersion: string,
+  cases: { name: string, arms: Record<string, NativeRun[]> }[], aggregates?: unknown }, experiment: string) {
+  const oracles = new Map(discoverOracles().map(o => [o.caseName,o]));
+  const cases = data.cases.map(c => ({ ...c,
+    arms: Object.fromEntries(Object.entries(c.arms).map(([arm, runs]) => [arm, runs.map((run,index) => {
+      if (!run.tracePath) throw new Error("Use claude plugin eval --keep-temp to retain evidence");
+      const file = run.tracePath;
+      return withUnsealedRunRoot(path.dirname(path.dirname(file)), () => {
+        const cwd = resolveRunWorkspace(run, { caseName: c.name, arm, index });
+        const oracle = oracles.get(c.name);
+        const outcome = !oracle ? null : cwd ? measureOutcome(cwd, oracle) : { status: "missing_workspace", passed: null };
+        return normalizeRun(run, fs.readFileSync(file,"utf8"), outcome, data.suite.modelOverride);
+      });
+    })])),
+  }));
+  const { aggregates: _nativeAggregates, ...original } = data;
+  return { ...original, harness: "claude", harnessVersion: data.claudeVersion, cases,
+    suite: { ...data.suite, harness: "claude", protocol: "v2", experiment } };
+}
+
+if (import.meta.main) {
+  const [, , source, target, experiment = "baseline"] = process.argv;
+  if (!source || !target) throw new Error("Usage: normalize-claude.ts <source> <new-result-file> [experiment]");
+  const result = normalizeClaude(JSON.parse(fs.readFileSync(source,"utf8")), experiment);
+  fs.mkdirSync(path.dirname(target), { recursive: true });
+  fs.writeFileSync(target, JSON.stringify(result,null,2) + "\n", { flag: "wx", mode: 0o600 });
+}

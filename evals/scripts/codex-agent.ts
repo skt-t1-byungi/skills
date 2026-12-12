@@ -47,8 +47,8 @@ export function parseCodexStream(ndjson: string, {
       commands.push({ command, ...testEvidence(command, item.aggregated_output), exitCode: Number.isInteger(item.exit_code) ? item.exit_code : null });
       if (item.exit_code === 0 && /\b(cat|head|more|sed|tail|bat|less|awk)\s/.test(command)) {
         for (const name of SKILLS) {
-          const wildcard = command.includes("/skills/*/SKILL.md") && String(item.aggregated_output).split(/\r?\n/).includes("name: " + name);
-          if (wildcard || command.includes("/" + name + "/SKILL.md")) skills.add(name);
+          const header = command.includes("SKILL.md") && String(item.aggregated_output).split(/\r?\n/).includes("name: " + name);
+          if (header || command.includes("/" + name + "/SKILL.md")) skills.add(name);
         }
       }
     }

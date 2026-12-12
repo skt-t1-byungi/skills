@@ -1,0 +1,32 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { normalizeRun } from "./normalize-claude.ts";
+
+const trace = [
+  { type: "system", subtype: "init", model: "demo" },
+  { type: "assistant", message: { content: [{ type: "tool_use", name: "Bash", id: "cmd", input: { command: "ls" } }] } },
+  { type: "user", message: { content: [{ type: "tool_result", tool_use_id: "cmd", content: "test" }] } },
+  { type: "result", total_cost_usd: 0.1, usage: { input_tokens: 10, cache_read_input_tokens: 20, output_tokens: 5 } },
+].map(e => JSON.stringify(e)).join("\n");
+
+const run = { score: 1, costUsd: 0.12, judgeCostUsd: 0.02, graders: [
+  { name: "skill_fired", passed: true }, { name: "shell_invoked", passed: true },
+  { name: "reported", passed: true, judgeVotes: [true,true,true] },
+] };
+
+test("native standalone scores exclude skill use and require a real test invocation", () => {
+  const r = normalizeRun(run,trace,null,"demo");
+  assert.equal(r.native.score, 1);
+  assert.equal(r.score, 0.5);
+  assert.equal(r.passed, false);
+  assert.equal(r.usage.total_tokens, 35);
+  assert.equal(r.judgeVotes, 3);
+  assert.equal(r.costUsd, 0.1);
+  assert.equal(r.judgeCostUsd, 0.02);
+});
+
+test("incomplete or wrong-model traces do not contribute scores", () => {
+  assert.equal(normalizeRun(run,trace,null,"other").errorKind,"model_mismatch");
+  assert.equal(normalizeRun(run,trace.split("\n")[0],null).score,null);
+  assert.equal(normalizeRun({ ...run, skippedPaidGraders:true },trace,null).score,null);
+});

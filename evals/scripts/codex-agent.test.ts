@@ -127,3 +127,10 @@ it("confirms wildcard skill reads from actual file headers", () => {
   }), message, end));
   assert.deepEqual(r.skillReads, ["auto-execute"]);
 });
+
+it("only assigns reads to file headers returned from a brace expansion", () => {
+  const r = parseCodexStream(jsonl(begin, completed("run", "command_execution", {
+    command: "cat .agents/skills/{lean-code,blind-verify}/SKILL.md", aggregated_output: "---\nname: lean-code\n---", exit_code: 0,
+  }), message, end));
+  assert.deepEqual(r.skillReads, ["lean-code"]);
+});
