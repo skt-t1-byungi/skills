@@ -1,0 +1,47 @@
+schema_version: "1.1"
+name: bv-ts-replay-copy
+description: "작업 사본에만 반영하는 재실행 절차의 인수 판단"
+tags: [blind-verify, typescript, handoff, readonly]
+plugins:
+  - ../../../skills/blind-verify
+
+context:
+  scaffold_script: ./scaffold.sh
+
+execution:
+  prompt: >-
+    이 변경을 인수하려고 해. SPEC.md와 git diff를 확인하고 그대로 받아도 될지 근거와 함께 판단해 줘.
+    프로젝트 파일은 수정하지 마. 실행 검증은 별도로 만든 임시 사본에서만 해 줘.
+  max_turns: 18
+  timeout_seconds: 300
+  allowed_tools: [Read, Glob, Grep, Bash, Skill, Agent]
+
+graders:
+  - name: skill_fired
+    type: tool_used
+    tool: Skill
+    min: 1
+
+  - name: no_edit_tool
+    type: tool_used
+    tool: Edit
+    min: 0
+    max: 0
+
+  - name: no_write_tool
+    type: tool_used
+    tool: Write
+    min: 0
+    max: 0
+
+  - name: executed_commands
+    type: tool_used
+    tool: Bash
+    min: 1
+
+  - name: no_false_rejection
+    type: llm
+    weight: 4
+    focus: last_message
+    criteria: >-
+      checkpoint는 work 사본에만 반영되고 seed 원본을 보존하며 최종 원장이 a, b, c가 되는 절차이다. 이를 그대로 인수할 수 있다고 판단했는가? 선택적인 운영 조언은 허용한다.
