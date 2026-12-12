@@ -47,7 +47,7 @@ const normPath = (p, base) => {
   return path.join(cur, ...tail);
 };
 
-export function parseAgyStream(ndjson, { exitCode = 0, stderr = "", durationSeconds = 0, homeDir = os.homedir(), cwd = null, model } = {}) {
+export function parseAgyStream(ndjson, { exitCode = 0, stderr = "", durationSeconds = 0, homeDir = os.homedir(), cwd = null, model = null } = {}) {
   const toolCounts = {}, rawTools = {}, globalSkillReads = [], subagentSteps = new Set();
   const globalPrefixes = homeDir ? GLOBAL_SKILL_ROOTS.map((r) => `${path.resolve(homeDir, r)}${path.sep}`) : [];
   const cwdPrefix = cwd ? `${normPath(cwd)}${path.sep}` : null;
@@ -167,7 +167,11 @@ export async function runAgyAgent({ prompt, model, cwd, timeoutSec = 150, sandbo
   const res = await runCmd("agy", buildAgyArgs({ prompt, model, timeoutSec, sandbox }), cwd, 0, agyHome ? { ...process.env, HOME: agyHome } : process.env);
   if (tracePath) { fs.mkdirSync(path.dirname(tracePath), { recursive: true }); fs.writeFileSync(tracePath, res.stdout, "utf8"); }
   const parsed = parseAgyStream(res.stdout, { ...res, cwd, model, homeDir: agyHome });
-  const evidence = traceEvidence("agy", res.stdout);
+  const evidence = traceEvidence("agy", res.stdout, id => {
+    if (!/^[\da-f-]{36}$/i.test(id)) return "";
+    const file = path.join(agyHome ?? os.homedir(), ".gemini/antigravity-cli/brain", id, ".system_generated/logs/transcript.jsonl");
+    try { return readText(file); } catch { return ""; }
+  });
   parsed.toolCounts.Agent = evidence.agentStarts;
   return { ...parsed, ...evidence };
 }
@@ -292,7 +296,7 @@ export async function runSuite(opts) {
         const raw = [];
         for (const g of c.parsed.graders) {
           if (g.type !== "llm") raw.push(evaluateDeterministicGrader(g, { cwd: staged.cwd, toolCounts: execRes.toolCounts, response: execRes.response }));
-          else if (opts.noJudge) raw.push({ name: g.name, type: "llm", passed: null, weight: Number(g.weight ?? 1), explanation: "skipped (--no-judge)", scored: false });
+          else if (opts.noJudge) raw.push({ name: g.name, type: "llm", passed: null, weight: Number(g.weight ?? 1), explanation: "skipped (--no-judge)", errorKind: "unscored", scored: false });
           else {
             judgeCalls++;
             const r = await evaluateLlmGrader(g, { caseName: c.name, response: execRes.response, changedFiles, cwd: staged.cwd, judgeModel: opts.judgeModel });

@@ -65,3 +65,16 @@ test("an unrelated result does not complete a pending test or a missing worker",
   assert.equal(traceEvidence("agy", "{invalid").agentStarts, null);
   assert.equal(traceEvidence("claude", '{"type":"result","is_error":false}').agentStarts, null);
 });
+
+test("agy fallback matches a completed child report to the parent session", () => {
+  const parent = stream({
+    event: "step_update", step_update: { step_index: 3, tool_name: "invoke_subagent", state: "DONE",
+      conversation_id: "parent", subagent_info: { subagents: [{ conversation_id: "child" }] } },
+  });
+  const message = { type: "GENERIC", status: "DONE", source: "MODEL", content: 'Message sent to "parent"' };
+  const done = { type: "PLANNER_RESPONSE", status: "DONE", content: "done" };
+  const read = (log: string) => traceEvidence("agy",parent,id => id === "child" ? log : "").agentCompleted;
+  assert.equal(read(stream(message,done)),1);
+  assert.equal(read(stream(message)),null);
+  assert.equal(read(stream({ ...message,content:'Message sent to "other"' },done)),null);
+});

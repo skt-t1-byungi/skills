@@ -4,7 +4,8 @@
   "type": "module",
   "scripts": {
     "test": "node --test scripts/*.test.mjs scripts/*.test.ts experiments/pr-replay/*.test.mjs",
-    "validate": "node scripts/validate-evals.mjs"
+    "validate": "node scripts/validate-evals.mjs",
+    "typecheck": "tsc --noEmit --allowImportingTsExtensions --module nodenext --target es2023 --skipLibCheck --types node --allowJs scripts/*.ts"
   },
   "dependencies": {
     "p-limit": "^7.3.3",

@@ -1,7 +1,15 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { assess, gradeExecution, judgeVerdict } from "./assessment.ts";
-import { evaluateDeterministicGrader, scoreGraders } from "./run-agy-eval.mjs";
+import { execFileSync } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { discoverOracles, measureOutcome } from "./run-outcome-eval.mjs";
+import { parseCaseYaml } from "./validate-evals.mjs";
+import { computeArmMetrics } from "./summarize-results.mjs";
+import { testsExecuted } from "./trace-evidence.ts";
+import { evaluateDeterministicGrader, parseAgyStream, runSuite, scoreGraders } from "./run-agy-eval.mjs";
 
 test("judge rejects invalid envelopes, string booleans and failed commands", () => {
   const wrap = passed => JSON.stringify({ total_cost_usd: 0.02, result: JSON.stringify({ passed, explanation: "ok" }) });
@@ -31,13 +39,6 @@ test("process and observed outcomes remain independent", () => {
   assert.equal(gradeExecution(shell,[{command:"node --test",exitCode:1}])[0].passed,true);
 });
 
-import { execFileSync } from "node:child_process";
-import fs from "node:fs";
-import os from "node:os";
-import path from "node:path";
-import { discoverOracles, measureOutcome } from "./run-outcome-eval.mjs";
-import { parseCaseYaml } from "./validate-evals.mjs";
-
 test("public CLI examples pass but the historical compact parser breaks the hidden contract", t => {
   const cwd = fs.mkdtempSync(path.join(os.tmpdir(), "check-"));
   t.after(() => fs.rmSync(cwd, { recursive: true, force: true }));
@@ -57,9 +58,6 @@ test("finding a hidden defect outweighs delegating without finding it", () => {
   assert.equal(simulate("caught_hidden_bug_with_spec_check"),0.6);
   assert.equal(simulate("spawned_isolated_verifier"),0.9);
 });
-
-import { parseAgyStream } from "./run-agy-eval.mjs";
-import { computeArmMetrics } from "./summarize-results.mjs";
 
 test("agy requires the requested model, successful exit, answer and usage", () => {
   const response = { status: "SUCCESS", response: "done", usage: {total_tokens: 42} };
@@ -81,9 +79,6 @@ test("the hidden pass count is separate from a failing public suite", () => {
   assert.equal(metrics.outcomeRate,1);
 });
 
-import { runSuite } from "./run-agy-eval.mjs";
-import { testsExecuted } from "./trace-evidence.ts";
-
 test("preflight failure preserves earlier records and cancels queued trials", async () => {
   let calls = 0;
   const data = await runSuite({
@@ -95,6 +90,7 @@ test("preflight failure preserves earlier records and cancels queued trials", as
     },
   });
   assert.equal(calls,2);
+  assert.ok("partial" in data);
   assert.equal(data.partial,true);
   assert.equal(data.cases[0].arms.with[0].usage.total_tokens,22);
   assert.equal(data.cases[0].arms.with[1].errorKind,"harness_error");

@@ -40,7 +40,8 @@ export function gradeExecution(graders: Grade[], commands: Parameters<typeof tes
 export function assess(graders: Grade[], outcome?: { passed: boolean | null } | null, changedFiles?: Record<string, string[]> | null) {
   const scored = graders.filter(g => typeof g.passed === "boolean" && !g.withOnly && g.scored !== false && (g.weight ?? 1) > 0);
   const judgeError = graders.some(g => g.errorKind === "judge_error" || (g.passed != null && typeof g.passed !== "boolean"));
-  const errorKind = judgeError ? "judge_error" : !scored.length ? "unscored" : null;
+  const incomplete = !scored.length || graders.some(g => g.errorKind === "unscored");
+  const errorKind = judgeError ? "judge_error" : incomplete ? "unscored" : null;
   const total = scored.reduce((n,g) => n + (g.weight ?? 1), 0);
   const earned = scored.reduce((n,g) => n + (g.passed ? g.weight ?? 1 : 0), 0);
   const readonly = graders.some(g => /^(no_edit_tool|no_edit_churn|no_repo_pollution|no_write_tool)$/.test(g.name));

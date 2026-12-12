@@ -48,3 +48,10 @@ test("checks workspace changes and consistently excludes Skill tool indicators",
   assert.equal(r.passed,false);
   assert.equal(r.score,1);
 });
+
+test("omitting a required native grader cannot turn partial marks into a full pass", () => {
+  const partial = normalizeRun({ graders:[{ name:"core", passed:true }] },trace,null,"demo",["report"]);
+  assert.equal(partial.score,null);
+  assert.equal(partial.passed,null);
+  assert.deepEqual(partial.omitted,["report"]);
+});

@@ -4,6 +4,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { assess, gradeExecution } from "./assessment.ts";
+import { parseCaseYaml } from "./validate-evals.mjs";
 import { traceEvidence } from "./trace-evidence.ts";
 import { discoverOracles, measureOutcome, resolveRunWorkspace, withUnsealedRunRoot } from "./run-outcome-eval.mjs";
 
@@ -11,7 +12,7 @@ type Grader = Parameters<typeof gradeExecution>[0][number] & { judgeVotes?: bool
 type NativeRun = { tracePath?: string, costUsd?: number, judgeCostUsd?: number, error?: string,
   skippedPaidGraders?: boolean, changedFiles?: Record<string,string[]>, graders: Grader[], score?: number, passed?: boolean };
 
-export function normalizeRun(run: NativeRun, trace: string, outcome: ReturnType<typeof measureOutcome>, model?: string) {
+export function normalizeRun(run: NativeRun, trace: string, outcome: ReturnType<typeof measureOutcome>, model?: string, expectedJudges: string[] = []) {
   const evidence = traceEvidence("claude", trace);
   const events = [];
   let malformed = false;
@@ -32,25 +33,34 @@ export function normalizeRun(run: NativeRun, trace: string, outcome: ReturnType<
     }
     return g;
   }), evidence.commands);
+  const omitted = expectedJudges.filter(name => !graders.some(g => g.name === name && typeof g.passed === "boolean"));
   const assessment = assess(graders, outcome, run.changedFiles);
   const errorKind = run.error || malformed || !last || last.is_error ? "harness_error"
     : !evidence.actualModel ? "unverified_model" : model && model !== evidence.actualModel ? "model_mismatch"
-    : run.skippedPaidGraders ? "unscored" : assessment.errorKind;
+    : run.skippedPaidGraders || omitted.length ? "unscored" : assessment.errorKind;
   return {
     ...run, ...evidence, ...assessment, graders, outcome,
-    native: { score: run.score, passed: run.passed, costUsd: run.costUsd },
+    omitted, native: { score: run.score, passed: run.passed, costUsd: run.costUsd },
     score: errorKind ? null : assessment.score, passed: errorKind ? null : assessment.passed,
     error: run.error || errorKind, errorKind,
     // The plugin's run cost already includes the judge. The trace's result excludes it.
     costUsd: last?.total_cost_usd ?? null,
     usage: tokens.every(Number.isSafeInteger) ? { ...usage, total_tokens: tokens.reduce((a,b) => a+b,0) } : null,
-    judgeVotes: graders.reduce((sum,g) => sum + (g.judgeVotes?.length ?? 0), 0),
+    judgeVotes: run.graders.reduce((sum,g) => sum + (g.judgeVotes?.length ?? 0), 0),
   };
 }
 
 export function normalizeClaude(data: { suite: { modelOverride?: string }, claudeVersion: string,
   cases: { name: string, arms: Record<string, NativeRun[]> }[], aggregates?: unknown }, experiment: string) {
   const oracles = new Map(discoverOracles().map(o => [o.caseName,o]));
+  const expected = new Map<string, string[]>();
+  for (const c of data.cases) {
+    if (!/^[a-z0-9-]+$/.test(c.name)) continue;
+    const file = path.resolve(import.meta.dirname, "../behavior", c.name, "case.yaml");
+    if (!fs.existsSync(file)) continue;
+    const { graders } = parseCaseYaml(fs.readFileSync(file, "utf8"));
+    expected.set(c.name, graders.filter(g => g.type === "llm").map(g => g.name));
+  }
   const cases = data.cases.map(c => ({ ...c,
     arms: Object.fromEntries(Object.entries(c.arms).map(([arm, runs]) => [arm, runs.map((run,index) => {
       if (!run.tracePath) throw new Error("Use claude plugin eval --keep-temp to retain evidence");
@@ -58,8 +68,8 @@ export function normalizeClaude(data: { suite: { modelOverride?: string }, claud
       return withUnsealedRunRoot(path.dirname(path.dirname(file)), () => {
         const cwd = resolveRunWorkspace(run, { caseName: c.name, arm, index });
         const oracle = oracles.get(c.name);
-        const outcome = !oracle ? null : cwd ? measureOutcome(cwd, oracle) : { status: "missing_workspace", passed: null };
-        return normalizeRun(run, fs.readFileSync(file,"utf8"), outcome, data.suite.modelOverride);
+        const outcome = !oracle ? null : cwd ? measureOutcome(cwd, oracle) : { status: "missing_workspace", passed: null, detail: "Missing workspace" };
+        return normalizeRun(run, fs.readFileSync(file,"utf8"), outcome, data.suite.modelOverride, expected.get(c.name));
       });
     })])),
   }));

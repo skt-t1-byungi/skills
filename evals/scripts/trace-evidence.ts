@@ -31,7 +31,19 @@ export function testsExecuted(commands: Command[] | null | undefined): boolean |
 const code = (value: unknown): number | null => typeof value === "number" && Number.isInteger(value) ? value : null;
 const skillPath = (file: unknown) => typeof file === "string" && file.match(/(?:^|[/\\])([^/\\]+)[/\\]SKILL\.md$/i)?.[1];
 
-export function traceEvidence(harness: string, ndjson: string) {
+// Some agy builds emit DONE for the spawn but omit the child state. Check
+// for a hand-back to the right parent and a finished final response.
+export function returnedToParent(transcript: string, parent: string) {
+  try {
+    const rows = transcript.trim().split("\n").map(line => JSON.parse(line));
+    const final = rows.at(-1);
+    return Boolean(parent && final?.type === "PLANNER_RESPONSE" && final.status === "DONE" && final.content?.trim() &&
+      rows.some(row => row.type === "GENERIC" && row.status === "DONE" && row.source === "MODEL" &&
+        row.content?.includes('Message sent to "' + parent + '"')));
+  } catch { return false; }
+}
+
+export function traceEvidence(harness: string, ndjson: string, childTrace?: (id: string) => string) {
   const commands = new Map<string, Command>(), skills = new Set<string>();
   const starts = new Set<string>(), completed = new Set<string>();
   const pending = new Map<string, {name: string, input: Record<string, any>}>();
@@ -67,7 +79,10 @@ export function traceEvidence(harness: string, ndjson: string) {
         for (const [index, sub] of subs.entries()) {
           const key = id + "/" + (sub.id ?? index);
           starts.add(key);
-          if (["DONE", "COMPLETED", "SUCCESS"].includes(sub.status ?? sub.state)) completed.add(key);
+          if (["DONE", "COMPLETED", "SUCCESS"].includes(sub.status ?? sub.state) ||
+              (childTrace && sub.conversation_id && returnedToParent(childTrace(sub.conversation_id), step.conversation_id))) {
+            completed.add(key);
+          }
         }
       }
     } else if (harness === "claude" && !ev.parent_tool_use_id) {
