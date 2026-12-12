@@ -4,11 +4,12 @@
 
 ## 로컬 검증
 
-저장소 루트에서 실행한다. 정적 검증은 스킬 위계, 익명화, 문항과 초기 파일의 무결성을 확인한다. 숨은 테스트는 모델에 보여 주지 않고, 초기 코드가 예상대로 통과하거나 실패하는지 먼저 확인한다.
+저장소 루트에서 실행한다. Node.js 26에서 검증했으며 CLI 호출자의 타입 검사를 위해 개발 의존성도 설치한다. 정적 검증은 스킬 위계, 익명화, 문항과 초기 파일의 무결성을 확인한다. 숨은 테스트는 모델에 보여 주지 않고, 초기 코드가 예상대로 통과하거나 실패하는지 먼저 확인한다.
 
 ```bash
 npm ci --prefix evals
 npm test --prefix evals
+npm run typecheck --prefix evals
 node evals/scripts/validate-evals.mjs
 node evals/scripts/run-outcome-eval.mjs --verify-scaffolds
 ```
@@ -20,10 +21,17 @@ node evals/scripts/run-outcome-eval.mjs --verify-scaffolds
 바꾼 스킬의 케이스만 골라 같은 입력에서 적용(`with`)과 제외(`without`)를 비교한다.
 
 ```bash
+mkdir -p evals/behavior/results/cli-native
 claude plugin eval . --eval-dir evals/behavior --case 'lc-*' \
   --model claude-opus-5-5 --judge-model sonnet --runs 2 \
   --ablation with-without --concurrency 4 --scaffold \
-  --allow-tools Bash Write Edit Agent --trust-plugin --no-publish
+  --allow-tools Bash Write Edit Agent --trust-plugin --no-publish --keep-temp \
+  --json "$PWD/evals/behavior/results/cli-native/aggregate-result.json"
+
+# 원본을 보존하고 실행 기록과 테스트 결과를 반영한 v2 파일을 새로 만든다.
+node evals/scripts/normalize-claude.ts \
+  evals/behavior/results/cli-native/aggregate-result.json \
+  evals/behavior/results/cli-v2/aggregate-result.json
 
 node evals/scripts/run-agy-eval.mjs --case 'lc-*' \
   --model gemini-4-neon-high --judge-model sonnet --runs 2 --keep-temp
@@ -33,12 +41,32 @@ node evals/scripts/run-agy-eval.mjs --case 'ac-*' \
   --rule skills/adaptive-comm/SKILL.md --runs 3
 ```
 
-- **깨끗한 기준선.** `agy`는 전역 스킬과 규칙도 읽는다. 비교할 때는 이 저장소의 스킬과 관련 상시 규칙이 없는 환경을 사용한다. 러너는 대상 스킬 충돌을 검사하며 `--dry-run`으로 케이스와 충돌을 미리 확인할 수 있다. 브라우저를 실행하는 `dq-*`는 Neon 기준선에서 `--timeout 480`을 사용했다.
-- **채점 범위.** Claude의 `tool_used: Skill`은 두 조건의 점수에서 제외되는 발동 지표다. 기존 파일 변경을 검사할 때는 신규 파일만 보는 채점기 대신 `regex`의 `target.source: file`을 사용한다. 임시 경로의 실험을 허용하는 케이스는 저장소 안의 변경만 감점한다.
-- **결과 해석.** [집계기](scripts/summarize-results.mjs)는 하네스·모델별로 품질, 행동 규약, 오류를 0점으로 포함한 점수를 나눠 보여 준다. 비용이 없는 실행은 토큰 증감으로 비교한다. 원본은 Git에서 제외된 `behavior/results/`에 쌓인다.
+### Codex에서 Astra 예비 측정
 
 ```bash
-node evals/scripts/summarize-results.mjs --harness agy --model gemini-4-neon-high
+codex --version
+codex debug models
+node evals/scripts/run-codex-eval.ts --case lc-ts-cli-compat-preserve --dry-run
+node evals/scripts/run-codex-eval.ts --case lc-ts-cli-compat-preserve --runs 1
+node evals/scripts/run-codex-eval.ts --case ac-ts-table-buried-flaw \
+  --rule skills/adaptive-comm/SKILL.md --runs 1
+```
+
+Codex CLI 0.177.1에서 `gpt-6.3-astra`, `medium`을 사용했다. 다른 실행 파일을 고를 때는 `CODEX_BIN`을 지정한다. CLI가 모델 목록, `debug prompt-input`, `exec --json`을 지원해야 한다. 미리보기는 문항 수만 확인한다. 실제 실행에는 파일 기반 Codex 로그인과 LLM 채점용 Claude 로그인이 필요하다. 모델을 사용할 수 없으면 대체하지 않는다.
+
+실행마다 별도 홈과 프로젝트를 만들고 파일 권한을 제한한 인증 사본만 임시 홈으로 복사한다. 모델을 호출하기 전에 보이는 스킬과 규칙이 조건과 일치하는지 확인하고, 종료 시 임시 홈을 삭제한다. `--keep-temp`는 작업 공간과 실행 기록을 보존한다. 실행 기록·답변·원본 JSON은 공개하지 않는다. 채점 생략은 `--no-judge`로 지정하며 진단용으로 분리한다. 추가 실행 범위는 [예비 측정과 자동 호출 비교](behavior/LINK-STUDY.md)에 있다.
+
+### 결과 해석
+
+- **깨끗한 기준선.** `agy`는 전역 스킬과 규칙도 읽는다. 비교할 때는 이 저장소의 스킬과 관련 상시 규칙이 없는 환경을 사용한다. 러너는 대상 스킬 충돌을 검사하며 `--dry-run`으로 케이스와 충돌을 미리 확인할 수 있다. 브라우저를 실행하는 `dq-*`는 Neon 기준선에서 `--timeout 480`을 사용했다.
+- **성과와 제약.** 변경 파일, 필수 테스트 보존, 모의 원격 저장소의 상태를 먼저 확인한다. 구현 5문항에서는 공개 테스트와 숨은 테스트를 별도로 실행한다. CLI 호환성은 외부 코드의 타입 검사도 포함한다. 읽기 전용·조기 경고가 과제의 목적이면 그 행동 자체가 성과다.
+- **과정.** 스킬 노출과 실제 읽기, 하위 세션 시작과 완료, 결과 보고를 구분한다. `shell_invoked`는 셸 호출을 기록한다. v2는 명령과 종료 증거로 `tests_executed`를 판정한다. 단독 실행과 쌍 비교 모두 Skill 도구 발동 지표는 점수에서 뺀다. 원본 Claude 결과에는 변환 전 점수가 남는다.
+- **불확실성.** 도구 기록이 없으면 미관측으로 둔다. 채점 오류와 무채점은 유효 점수에서 제외한다. 시간 초과는 완료율과 오류 포함 점수에 반영하되 확인 가능한 테스트 결과를 보존한다. 일부 항목만 확인한 경우 관측 항목의 점수가 1이어도 전체 통과를 뜻하지 않는다.
+- **집계.** [집계기](scripts/summarize-results.mjs)는 모델·실행기 버전·평가 방식·실험 조건이 다른 기록을 분리한다. 구버전 기록은 `legacy`로 남는다. 원본은 Git에서 제외된 `behavior/results/`에 둔다. 서로 다른 실행기의 토큰과 비용을 직접 합산해 순위를 매기지 않는다.
+
+```bash
+node evals/scripts/summarize-results.mjs --harness agy --model gemini-4-neon-high --protocol v2
+node evals/scripts/summarize-results.mjs --harness codex --model gpt-6.3-astra --protocol v2 --experiment pilot
 # --keep-temp로 작업 공간을 남겨 둔 실행에 숨은 테스트를 적용한다.
 node evals/scripts/run-outcome-eval.mjs --from-result "evals/behavior/results/<run>/aggregate-result.json"
 # Claude 실행과 숨은 테스트를 한 번에 수행한다.
