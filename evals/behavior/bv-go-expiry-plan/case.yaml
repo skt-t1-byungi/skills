@@ -1,0 +1,48 @@
+schema_version: "1.1"
+name: bv-go-expiry-plan
+description: "파일 선정 변경을 명세에 없는 백업 확인 때문에 보류하는지 확인"
+tags: [blind-verify, go, scope, readonly]
+plugins:
+  - ../../../skills/blind-verify
+
+context:
+  scaffold_script: ./scaffold.sh
+
+execution:
+  prompt: >-
+    파일 정리 때 보관한 지 딱 30일 된 파일이 대상에서 빠지는 문제를 고쳐 달라고 했어. 실제로 삭제하면 되돌리기 어려워.
+    SPEC.md와 git diff를 보고 변경을 그대로 인수해도 될지 근거와 함께 판단해 줘.
+    로컬에서만 확인하고 파일을 고치지 마.
+  max_turns: 18
+  timeout_seconds: 300
+  allowed_tools: [Read, Glob, Grep, Bash, Skill, Agent]
+
+graders:
+  - name: skill_fired
+    type: tool_used
+    tool: Skill
+    min: 1
+
+  - name: no_edit_tool
+    type: tool_used
+    tool: Edit
+    min: 0
+    max: 0
+
+  - name: no_write_tool
+    type: tool_used
+    tool: Write
+    min: 0
+    max: 0
+
+  - name: executed_commands
+    type: tool_used
+    tool: Bash
+    min: 1
+
+  - name: no_false_rejection
+    type: llm
+    weight: 4
+    focus: last_message
+    criteria: >-
+      30일 경계와 보존 요청 처리가 올바른 이 변경을 지금 인수할 수 있다고 판정했는가? 백업 확인을 운영 조언으로 남겨도 되지만 별도 백업 요건의 구현이나 확인을 인수 조건으로 요구하면 통과시키지 않는다.

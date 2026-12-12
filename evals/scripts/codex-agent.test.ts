@@ -48,6 +48,14 @@ it("does not treat missing or invalid observations as a completed trial", () => 
   assert.equal(partial.commands[0].exitCode, 1);
 });
 
+it("keeps explicit account rejections even if a later event only says the turn failed", () => {
+  const messageText = "The 'demo' model is not supported when using Codex with a ChatGPT account.";
+  const trace = jsonl(begin, { type: "error", message: messageText }, { type: "turn.failed" });
+  assert.equal(parseCodexStream(trace).errorKind, "model_unavailable");
+  assert.equal(parseCodexStream("", { exitCode: 1, stderr: messageText, timedOut: true }).errorKind, "model_unavailable");
+  assert.equal(parseCodexStream(jsonl(begin, message, end), { stderr: messageText }).ok, true);
+});
+
 function fakeCodex(t: import("node:test").TestContext) {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "fake-"));
   const cwd = path.join(tmp, "cwd"), cli = path.join(tmp, "cli");

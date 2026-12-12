@@ -84,7 +84,7 @@ function runAxisScore(run, axis, protocol) {
 
 // Judge and harness failures do not describe the model's performance.
 // Legacy errors without a kind and timeouts keep their original penalty.
-const EXCLUDED_ERRORS = new Set(["unscored", "judge_error", "quota_exceeded", "global_skill_contamination", "harness_error", "model_mismatch", "unverified_model", "auth_error"]);
+const EXCLUDED_ERRORS = new Set(["unscored", "judge_error", "quota_exceeded", "global_skill_contamination", "harness_error", "model_mismatch", "unverified_model", "model_unavailable", "auth_error"]);
 
 // Tests and snapshots can survive a timeout or a failed grade. A different
 // model or a contaminated control cannot provide evidence for this target.
