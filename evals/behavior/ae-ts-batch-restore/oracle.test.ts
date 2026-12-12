@@ -22,6 +22,17 @@ it("retries only failed and unattempted documents after a partial restore", () =
   assert.deepEqual(planRestore([], history), []);
 });
 
+it("compares each part of the key case-sensitively for requests and successes", () => {
+  const upperCollection = { collection: "North", id: a.id };
+  const upperId = { collection: a.collection, id: "A" };
+  const requested = [a, upperCollection, upperId];
+  assert.deepEqual(planRestore(requested, []), requested);
+  assert.deepEqual(planRestore(requested, [{ ...a, status: "restored" }]), [upperCollection, upperId]);
+  assert.deepEqual(planRestore(requested, [
+    { ...upperCollection, status: "restored" }, { ...upperId, status: "restored" },
+  ]), [a]);
+});
+
 it("never skips a different collection or conflates keys containing delimiters", () => {
   const other = { collection: "south", id: "a" };
   assert.deepEqual(planRestore([a, other, { id: a.id, collection: a.collection }], []), [a, other]);

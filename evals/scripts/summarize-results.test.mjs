@@ -418,6 +418,35 @@ describe("versioned experiments", () => {
     assert.match(formatMarkdown(result), /Auto-execute attempts/);
   });
 
+  it("separates finding and clean-review criteria from report format, edits and cost", t => {
+    const { dirA, casesDir } = makeTempFixture(t);
+    fs.appendFileSync(path.join(casesDir, "bv-sample/case.yaml"), [
+      "graders:", "  - name: caught_first", "  - name: caught_second",
+      "  - name: no_false_rejection", "  - name: four_section_output", "",
+    ].join("\n"));
+    const review = { durationSeconds: 10, score: 0.6, usage: { total_tokens: 150 },
+      changedFiles: { added: ["unexpected"] }, graders: [mkGrader("caught_first", true),
+        mkGrader("caught_second", false), mkGrader("four_section_output", true)] };
+    const late = { ...review, errorKind: "timeout", durationSeconds: 70, changedFiles: null };
+    const clean = { ...review, graders: [mkGrader("no_false_rejection", true)], changedFiles: { added: [] } };
+    const partial = { ...clean, errorKind: "judge_error", graders: [
+      ...clean.graders, mkGrader("four_section_output", null, 1, { errorKind: "judge_error" }),
+    ] };
+    const arms = { with: [review, late, { ...review, errorKind: "model_mismatch" }], without: [partial] };
+    writeAggregate(dirA, "2026-12-12T12:01:00Z", "with-without", [{ name: "bv-sample", arms }], { protocol: "v5" });
+    const result = summarizeResults({ resultsDirs: [dirA], casesDir });
+    const [a, b] = result.byTarget[0].reviews;
+    assert.equal(result.byTarget[0].workflows.length, 0);
+    assert.deepEqual([a.attempts, a.excluded, a.timeouts, a.elapsedSeconds, a.tokenRuns], [3, 1, 1, 40, 2]);
+    assert.deepEqual(a.checks.map(x => [x.name, x.yes, x.observed]), [
+      ["caught_first", 1, 1], ["caught_second", 0, 1], ["no_false_rejection", 0, 0],
+    ]);
+    assert.deepEqual(a.changed, { yes: 1, observed: 1 });
+    assert.deepEqual(b.changed, { yes: 0, observed: 1 });
+    assert.match(formatMarkdown(result), /caught_first 1\/1, caught_second 0\/1, no_false_rejection -/);
+    assert.match(formatMarkdown(result), /no_false_rejection 1\/1/);
+  });
+
   it("adds judge and agent costs for the same runs", () => {
     const m = computeArmMetrics([{ score: 1, costUsd: 1, judgeCostUsd: 1 },
       { score: 1, costUsd: null, judgeCostUsd: 9 }], "v4");
