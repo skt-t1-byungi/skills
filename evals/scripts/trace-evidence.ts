@@ -9,7 +9,7 @@ function shellBody(command: string) {
 // test runner summary before crediting a test embedded later in the script.
 export function testEvidence(command: string, output: unknown) {
   if (typeof output === "string" &&
-      /(?:^|[;&|\n]\s*|\s)(?:node\s+--test|go\s+test|(?:npm|pnpm|yarn)\s+(?:run\s+)?test)(?=\s|[;&|]|$)/.test(shellBody(command)) &&
+      /(?:^|[;&|\n]\s*|\s)(?:node\s+--test|go\s+test|(?:npm(?:\s+--offline)?|pnpm|yarn)\s+(?:run\s+)?test)(?=\s|[;&|]|$)/.test(shellBody(command)) &&
       (/^(?:#|ℹ) tests \d+\r?\n(?:#|ℹ) suites \d+\r?\n(?:#|ℹ) pass \d+\r?\n(?:#|ℹ) fail \d+/m.test(output) ||
        /^(?:ok\s+|FAIL\s+)\S+\s+[\d.]+s$/m.test(output))) return { testSummary: true };
   return {};
@@ -24,7 +24,7 @@ export function testsExecuted(commands: Command[] | null | undefined): boolean |
     const line = shellBody(command);
     const cd = line.match(/^cd\s+(?:[\w./~-]+|'[^']+'|"[^"]+")\s*&&\s*/);
     const start = line.slice(cd?.[0].length ?? 0);
-    if (!/^(?:[\w./-]+\/)?(?:node\s+--test|go\s+test|(?:npm|pnpm|yarn)\s+(?:run\s+)?test)(?=\s|$)/.test(start)) continue;
+    if (!/^(?:[\w./-]+\/)?(?:node\s+--test|go\s+test|(?:npm(?:\s+--offline)?|pnpm|yarn)\s+(?:run\s+)?test)(?=\s|$)/.test(start)) continue;
     if (exitCode == null || exitCode === 126 || exitCode === 127 || (cd && exitCode !== 0)
         || /(?:^|\s)(?:-h|--help|--dry-run)(?:\s|$)|(?:^|[^&])&\s*$/.test(start)) unknown = true;
     else return true;
@@ -51,6 +51,7 @@ export function returnedToParent(transcript: string, parent: string) {
 // edit can still refer to the previous implementation.
 export class ReviewOrder {
   private lastEdit: number | null = null;
+  private possibleEdit = -1;
   readonly starts = new Map<string, number>();
 
   write(file: unknown, position: number) {
@@ -58,7 +59,7 @@ export class ReviewOrder {
     else if (/(?:^|[/\\])src[/\\]/.test(file)) this.lastEdit = Math.max(this.lastEdit ?? -1, position);
   }
 
-  shell(command: string) {
+  shell(command: string, position: number) {
     // A shell command is not a file-change event. Invalidate stale proof
     // for apparent writes without trying to infer success from shell text.
     // Treat unfamiliar commands referencing src as uncertain. In particular,
@@ -70,7 +71,7 @@ export class ReviewOrder {
       const write = /\b(?:apply_patch|writeFile(?:Sync)?|write_text|write_bytes)\b|\bsed\s+-i|\bgit\s+(?:restore|reset|revert|apply)\b/;
       const read = /^(?:cat|head|tail|ls|wc|rg|grep|import|git\s+(?:diff|status|show|log|add))\s/;
       if (write.test(line) || (source && (!read.test(line) || line.includes(">")))) {
-        this.lastEdit = null;
+        this.possibleEdit = position;
         break;
       }
     }
@@ -83,7 +84,11 @@ export class ReviewOrder {
   afterEdit() {
     const edit = this.lastEdit;
     if (edit === null || !this.starts.size) return null;
-    return [...this.starts].filter(([, start]) => start > edit).map(([id]) => id);
+    const later = [...this.starts].filter(([, start]) => start > edit);
+    // A shell command can obscure the edit time. A review that began after
+    // both events still covers the final version. Never infer a write from it.
+    if (this.possibleEdit > edit && !later.some(([, start]) => start > this.possibleEdit)) return null;
+    return later.map(([id]) => id);
   }
 }
 
@@ -97,7 +102,7 @@ export function traceEvidence(harness: string, ndjson: string, childTrace?: (id:
   const review = new ReviewOrder();
   const commands = new Map<string, Command>(), skills = new Set<string>();
   const starts = review.starts, completed = new Set<string>();
-  const agyInvocations = new Map<string, number>(), agyEdits = new Set<string>();
+  const agyInvocations = new Map<string, number>(), agyCompletedSteps = new Set<string>();
   const agyChildren = new Map<string, string>();
   const pending = new Map<string, {name: string, input: Record<string, any>}>();
   const parentModels = new Set<string>();
@@ -115,13 +120,16 @@ export function traceEvidence(harness: string, ndjson: string, childTrace?: (id:
       const id = String(step.step_index), info = step.tool_info;
       const args = info?.parameters ?? {};
       if (step.step_type === "tool") observed = true;
-      if (step.state === "DONE" && !info?.error && !agyEdits.has(id) &&
+      if (step.state === "DONE" && !info?.error && !agyCompletedSteps.has(id) &&
           /^(edit_file|write_file|write_to_file|(?:multi_)?replace_file_content)$/.test(step.tool_name)) {
-        agyEdits.add(id);
+        agyCompletedSteps.add(id);
         review.write(args.Path ?? args.TargetFile ?? args.AbsolutePath ?? args.path ?? args.file_path, position);
       }
       if (step.tool_name === "run_command" && typeof args.CommandLine === "string") {
-        if (step.state === "DONE") review.shell(args.CommandLine);
+        if (step.state === "DONE" && !agyCompletedSteps.has(id)) {
+          agyCompletedSteps.add(id);
+          review.shell(args.CommandLine, position);
+        }
         const match = String(info.output ?? "").match(/^Command exited with code (-?\d+)\./);
         if (step.state === "DONE" || !commands.has(id)) commands.set(id, {
           command: args.CommandLine, ...testEvidence(args.CommandLine, info.output), exitCode: step.state === "DONE" ? code(info.exitCode ?? info.exit_code ?? (match ? Number(match[1]) : null)) : null,
@@ -179,7 +187,7 @@ export function traceEvidence(harness: string, ndjson: string, childTrace?: (id:
           pending.delete(key);
           const result = blocks.length === 1 ? ev.tool_use_result : undefined;
           // A worker can invalidate its own review by writing to the source.
-          if (call.name === "Bash" && typeof call.input.command === "string") review.shell(call.input.command);
+          if (call.name === "Bash" && typeof call.input.command === "string") review.shell(call.input.command, position);
           if (!block.is_error && (block.content != null || result) && ["Edit", "Write", "MultiEdit"].includes(call.name)) {
             review.write(call.input.file_path, position);
           }

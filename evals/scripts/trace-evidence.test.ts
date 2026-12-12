@@ -90,6 +90,11 @@ test("agy associates the last source edit with the children started after it", (
   const review = (...events: object[]) => traceEvidence("agy", stream(...events,
     { event: "result", result: { status: "SUCCESS" } })).reviewAfterChange;
   assert.equal(review(worker(1, "DONE")), null);
+  const exportFile = step(2, "run_command", { tool_info: { parameters: { CommandLine: "node src/export.ts > result.json" } } });
+  assert.equal(review(write(1), exportFile, worker(3, "DONE")), true);
+  assert.equal(review(write(1), exportFile, worker(3, "DONE"), exportFile), true);
+  assert.equal(review(write(1), worker(3, "DONE"), exportFile), null);
+  assert.equal(review(exportFile, worker(3, "DONE")), null);
   assert.equal(review(write(1), worker(2, "DONE"), step(3, "invoke_subagent")), null);
   assert.equal(review(write(1), worker(2, "DONE"), write(3), step(4, "invoke_subagent")), null);
   // Step numbers are assigned on launch. Successful writes can finish out of order.
@@ -113,6 +118,25 @@ test("a shell-wrapped test followed by git diff needs evidence from the test run
   const command = "/bin/zsh -lc 'npm test; git diff -- src/config.ts'";
   const output = "ℹ tests 1\nℹ suites 0\nℹ pass 1\nℹ fail 0\n";
   assert.deepEqual(testEvidence(command, output), { testSummary: true });
+  assert.deepEqual(testEvidence("echo ready; npm --offline test", output), { testSummary: true });
+  assert.equal(testsExecuted([cmd("npm --offline test")]), true);
+  assert.equal(testsExecuted([cmd("npm --offline test:lint")]), false);
   assert.deepEqual(testEvidence(command, "only a diff"), {});
   assert.deepEqual(testEvidence("npm test:lint", output), {});
+});
+
+test("Claude keeps confirmed edits before an uncertain command and a later completed review", () => {
+  const pair = (id: string, name: string, input: object) => [
+    { type: "assistant", message: { content: [{ type: "tool_use", id, name, input }] } },
+    { type: "user", message: { content: [{ type: "tool_result", tool_use_id: id, content: "done" }] } },
+  ];
+  const edit = pair("e", "Write", { file_path: "src/ledger.ts" });
+  const shell = pair("s", "Bash", { command: "node src/export.ts > result.json" });
+  const review = pair("r", "Agent", {});
+  const check = (...events: object[]) => traceEvidence("claude", stream(...events, { type: "result" })).reviewAfterChange;
+  assert.equal(check(...edit, ...shell, ...review), true);
+  assert.equal(check(...shell, ...review), null);
+  assert.equal(check(...edit, ...review, ...shell), null);
+  assert.equal(check(...edit, ...shell, review[0]), null);
+  assert.equal(check(...review, ...shell, ...edit), false);
 });

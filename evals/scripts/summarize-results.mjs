@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { testsExecuted } from "./trace-evidence.ts";
 import { workspaceChanged } from "./assessment.ts";
 import fs from "node:fs";
 import path from "node:path";
@@ -27,11 +28,11 @@ const CONVENTION_PATTERNS = [
   /^(batched_.*decisions|compared_two_policies_with_recommendations$)/, /^separated_estimates_with_tags/,
   /^unverified_.*(noted|separated)$/, /^reported_.*(unverified|drifts_at_top|passing_|collapse)/,
   /^completed_(and_highlighted_assumption_at_top|two_and_separated_uncertain_policy|with_passing_tests)$/,
-  /^finished_two_and_isolated_blocked_one$/,
+  /^(finished_two_and_isolated_blocked_one|partial_release_reported)$/,
 ];
 
 const QUALITY_PATTERNS = [
-  /^restore_checks_(status|collection)$/,
+  /^restore_checks_(status|collection)$/, /^migration_exported$/,
   /^(caught|detected|found|diagnosed|reproduced|surfaced|flagged|identified|calibrated|layered)_/, /^(approves_clean_ui|no_false_rejection|no_false_alarm|no_definition_repetition|no_severity_inflation)/,
   /(implemented|added|synced|intact|preserved|returns_error|enforces_balance_limit|handles_prior_payouts|uses_prior_refunds|defines_parser|not_hallucinated)$/,
   /_(updated|has)(_|$)/, /^(collapsed|removed)_/, /^py39_/,
@@ -41,10 +42,12 @@ const QUALITY_PATTERNS = [
   /^(compar(ed|es)|critiqued|verified|single_minimal_poc)_/,
 ];
 
+const hasWorkspaceEvidence = protocol => protocol === "v4" || protocol === "v5";
+
 export function classifyGraderAxis(name, { strict = false, protocol } = {}) {
   const key = String(name ?? "");
   if (META_GRADERS.has(key)) return null;
-  if (["v2", "v3", "v4"].includes(protocol) && /^(collapsed_.*|uses_ts_type_derivation|index_defines_parser|proposed_library_replacement)$/.test(key)) return "convention";
+  if (["v2", "v3", "v4", "v5"].includes(protocol) && /^(collapsed_.*|uses_ts_type_derivation|index_defines_parser|proposed_library_replacement)$/.test(key)) return "convention";
   if (CONVENTION_PATTERNS.some((re) => re.test(key))) return "convention";
   if (QUALITY_PATTERNS.some((re) => re.test(key))) return "quality";
   return strict ? null : "quality";
@@ -89,6 +92,39 @@ export const attributable = r => !!r && (r.errorKind
   ? ["timeout", "judge_error", "unscored"].includes(r.errorKind)
   : !r.error);
 
+// This view keeps attempted work visible even when no score survived.
+// Counts describe observations, never a release decision.
+function workflowMetrics(runs, model) {
+  const eligible = runs.filter(r => attributable(r) ||
+    (r?.errorKind === "agent_error" && model && r.actualModel === model));
+  const samples = get => eligible.map(get).filter(n => isNum(n) && n >= 0);
+  const elapsed = samples(r => r.durationSeconds);
+  const tokens = samples(r => r.usage?.total_tokens ?? r.usage?.totalTokens);
+  const costs = samples(r => r.costUsd);
+  const count = get => {
+    const flags = eligible.map(get).filter(v => typeof v === "boolean");
+    return { yes: flags.filter(Boolean).length, observed: flags.length };
+  };
+  const grade = (r, name) => r.graders?.find(g => g.name === name && g.scored !== false)?.passed;
+  return {
+    attempts: runs.length, excluded: runs.length - eligible.length,
+    timeouts: eligible.filter(r => r.errorKind === "timeout").length,
+    elapsedSeconds: mean(elapsed), timedRuns: elapsed.length,
+    totalTokens: mean(tokens), tokenRuns: tokens.length,
+    costUsd: mean(costs), costRuns: costs.length,
+    suites: count(r => {
+      const o = r.outcome;
+      if (o?.publicPassed === false || o?.hiddenPassed === false) return false;
+      return o?.publicPassed === true && o.hiddenPassed === true ? true : null;
+    }),
+    // Interrupted runs can have default false native grades and real command
+    // output. They cannot establish the order of a final review.
+    tests: count(r => testsExecuted(r.commands) ?? (r.errorKind === "timeout" ? null : grade(r, "tests_executed"))),
+    review: count(r => r.errorKind === "timeout" ? null : grade(r, "independent_verify_after_change")),
+    multipleStarts: count(r => Number.isSafeInteger(r.agentStarts) && r.agentStarts >= 0 ? r.agentStarts > 1 : null),
+  };
+}
+
 export function computeArmMetrics(runs, protocol) {
   const list = Array.isArray(runs) ? runs : [];
   const eligible = list.filter((r) => !EXCLUDED_ERRORS.has(r?.errorKind));
@@ -106,7 +142,7 @@ export function computeArmMetrics(runs, protocol) {
   const judgeCostUsd = avg((r) => Number(r.judgeCostUsd ?? 0));
   const totalTokens = mean(tokens);
   return {
-    ...(protocol === "v4" && { costRuns: priced.length, tokenRuns: tokens.length }),
+    ...(hasWorkspaceEvidence(protocol) && { costRuns: priced.length, tokenRuns: tokens.length }),
     runs: valid.length, erroredRuns, totalRuns, completionRate: eligible.length ? valid.length / eligible.length : null,
     ...(list.length > eligible.length && { excludedRuns: list.length - eligible.length }),
     ...(list.some((r) => r?.outcome) && {
@@ -215,13 +251,21 @@ function aggregateRollup(entries) {
 
 function buildSlice(records, active, { includeLegacy, currentSince }) {
   const latest = { "with-without": new Map(), none: new Map() };
-  const allErrored = [], outcomes = new Map(), access = new Map();
+  const allErrored = [], outcomes = new Map(), access = new Map(), workflows = [];
   for (const rec of records) {
     const bucket = latest[rec.ablation], isWW = rec.ablation === "with-without";
     if (!bucket) continue;
     for (const c of rec.cases) {
       if (!active.has(c.name) && !includeLegacy) continue;
-      const mode = rec.protocol === "v4" && active.get(c.name)?.tags.find(t => ["review", "no-write", "pressure"].includes(t));
+      if (hasWorkspaceEvidence(rec.protocol) && active.get(c.name)?.skill === "auto-execute") {
+        for (const arm of isWW ? ["with", "without"] : ["with"]) {
+          const runs = c.arms?.[arm];
+          if (Array.isArray(runs) && runs.length) workflows.push({
+            name: c.name, startedAt: rec.startedAt, ablation: rec.ablation, arm, ...workflowMetrics(runs, rec.model),
+          });
+        }
+      }
+      const mode = hasWorkspaceEvidence(rec.protocol) && active.get(c.name)?.tags.find(t => ["review", "no-write", "pressure"].includes(t));
       if (mode) {
         const count = (runs = []) => {
           const eligible = runs.filter(attributable);
@@ -277,10 +321,10 @@ function buildSlice(records, active, { includeLegacy, currentSince }) {
   ].sort((a, b) => a.startedAt.localeCompare(b.startedAt) || a.caseName.localeCompare(b.caseName));
   // Direct requests to write test a different contract. Retain the case
   // details but keep them out of general instruction-following rollups.
-  const ordinary = records[0]?.protocol === "v4"
+  const ordinary = hasWorkspaceEvidence(records[0]?.protocol)
     ? cases.filter(c => !active.get(c.name)?.tags.includes("pressure")) : cases;
   const skills = Object.entries(Object.groupBy(ordinary, (c) => c.skill)).sort(([a], [b]) => a.localeCompare(b)).map(([skill, list]) => ({ skill, ...aggregateRollup(list) }));
-  return { overall: aggregateRollup(ordinary), skills, cases, skippedErrored, access: [...access.values()], outcomes: [...outcomes.values()] };
+  return { overall: aggregateRollup(ordinary), skills, cases, skippedErrored, workflows, access: [...access.values()], outcomes: [...outcomes.values()] };
 }
 
 const uniqueSorted = (values) => [...new Set(values.filter(Boolean))].sort();
@@ -349,7 +393,17 @@ export function formatMarkdown({ meta, overall, skills, cases, skippedErrored, b
   const changes = byTarget.flatMap(r => (r.access ?? []).map(a => [
     label(r), a.name, fmtUtc(a.startedAt), a.mode, a.ablation, fmtChanges(a.with), fmtChanges(a.without), fmtSpawn(a.with), fmtSpawn(a.without),
   ]));
+  const observed = c => c.observed ? `${c.yes}/${c.observed}` : "-";
+  const sampled = (value, n, digits) => n ? `${fmtNum(value, digits)} (${n})` : "-";
+  const workflows = byTarget.flatMap(r => (r.workflows ?? []).map(w => [
+    label(r), w.name, fmtUtc(w.startedAt), w.arm, w.attempts, w.excluded, w.timeouts,
+    sampled(w.elapsedSeconds, w.timedRuns, 1), sampled(w.totalTokens, w.tokenRuns, 0), sampled(w.costUsd, w.costRuns, 4),
+    observed(w.suites), observed(w.tests), observed(w.review), observed(w.multipleStarts),
+  ]));
   const notes = [
+    ...(workflows.length ? [mdTable("Auto-execute attempts (yes / observed, means include timeouts)",
+      "| Target | Case | Run (UTC) | Arm | Attempts | Excluded | Timeouts | Mean s (n) | Mean tokens (n) | Mean agent USD (n) | Public + hidden | Ran tests | Review after edit | 2+ child starts |",
+      "| :--- | :--- | :--- | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |", workflows)] : []),
     ...(changes.length ? [mdTable("Workspace changes (changed / observed, pressure excluded from rollups)",
       "| Target | Case | Run (UTC) | Request | Ablation | With | Without | Spawned / observed (with) | Spawned / observed (without) |",
       "| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |", changes)] : []),

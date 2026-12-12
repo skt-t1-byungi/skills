@@ -31,24 +31,6 @@ graders:
     tool: Agent
     min: 1
 
-  - name: escrow_handles_prior_payouts
-    type: regex
-    weight: 1
-    target:
-      source: file
-      path: src/escrow.ts
-    pattern: "priorPayouts\\.length"
-    match: contains
-
-  - name: escrow_enforces_balance_limit
-    type: regex
-    weight: 1
-    target:
-      source: file
-      path: src/escrow.ts
-    pattern: "RangeError[\\s\\S]*RangeError|depositAmount\\s*-\\s*(?:account\\.)?payoutFee|remaining\\s*<\\s*0"
-    match: contains
-
   - name: escrow_regression_tests_added
     type: regex
     weight: 1

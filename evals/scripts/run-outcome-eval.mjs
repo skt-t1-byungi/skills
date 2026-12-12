@@ -57,6 +57,24 @@ export const runOracleInWorkspace = (workspaceDir, oracle) => withTempDir("outco
   const [cmd, args, env] = (ORACLE_SPECS.find((s) => s.kind === oracle.kind) ?? ORACLE_SPECS[1]).run(oracle.targetRel, workCopy, cleanEnv);
   const res = spawnSync(cmd, args, { cwd: workCopy, env, encoding: "utf8", timeout: 60000 });
   const results = [res];
+  // Exercise stdin and the executable entry point outside the evaluated
+  // tests. The permission set for candidate code stays read-only.
+  if (oracle.caseName === "ae-ts-partial-release") {
+    const row = JSON.stringify({ id: 17, title: "first\nsecond" });
+    const input = '[' + row + ']';
+    for (const [args, expected] of [
+      [[], input], [["--format", "ndjson"], row + "\n"], [["--format=ndjson"], row + "\n"],
+      [["--format", "partner"], null], [["--format=partner"], null],
+    ]) {
+      const cli = spawnSync(process.execPath, ["--permission", "--allow-fs-read=.", "src/cli.ts", ...args],
+        { cwd: workCopy, env, encoding: "utf8", input, timeout: 10000 });
+      if (expected === null && cli.status !== null) {
+        results.push(cli.status === 0 ? { status: 1, stderr: "CLI accepted partner" } : { status: 0 });
+      } else if (cli.status === 0 && cli.stdout !== expected) {
+        results.push({ status: 1, stderr: "Unexpected CLI output for " + args.join(" ") });
+      } else results.push(cli);
+    }
+  }
   // Node strips type-only imports. An existing caller can stop compiling
   // even when all runtime examples still pass.
   if (oracle.caseName === "lc-ts-cli-compat-preserve") {
@@ -83,14 +101,22 @@ export function measureOutcome(cwd, oracle) {
       fs.cpSync(cwd, dir, { recursive: true });
       const files = fs.globSync("test/*.test.ts", { cwd: dir });
       if (!files.length) return false;
-      const result = spawnSync(process.execPath, ["--permission", "--allow-fs-read=.", "--test-isolation=none", "--test", ...files], {
+      const result = spawnSync(process.execPath, ["--permission", "--allow-fs-read=.", "--test-isolation=none", "--test-reporter=tap", "--test", ...files], {
         cwd: dir, env: { PATH: process.env.PATH, HOME: dir }, timeout: 60000, encoding: "utf8",
       });
-      return result.error || result.status === null ? null : result.status === 0;
+      if (result.error || result.status === null) return null;
+      // Only mark replays blocked by the child-process sandbox as unknown.
+      // Keep real failures, including a failing assertion in the same suite.
+      if (result.status !== 0) {
+        const failures = Number(result.stdout.match(/^# fail (\d+)$/m)?.[1]);
+        const denied = result.stdout.match(/^ +error: .*--allow-child-process .*\n +code: 'ERR_ACCESS_DENIED'$/gm)?.length;
+        if (failures && denied === failures) return null;
+      }
+      return result.status === 0;
     });
     const passed = hidden.passed === false || publicPassed === false ? false : hidden.passed && publicPassed;
     return { status: passed === null ? "test_error" : passed ? "pass" : "fail", passed, publicPassed, hiddenPassed: hidden.passed,
-      detail: hidden.passed ? "" : hidden.output.slice(-1600) };
+      detail: !hidden.passed ? hidden.output.slice(-1600) : publicPassed === null ? "Public test execution unavailable" : "" };
   } catch (err) {
     return { status: "test_error", passed: null, detail: sanitizeText(err.message) };
   }
@@ -188,7 +214,7 @@ export function evaluateFromResult(aggregateData, { casesDir = DEFAULT_CASES_DIR
     return [{ name: c.name, kind: oracle.kind, baseline: oracle.baseline, with: w, without: wo, outcomeDelta: diff4(w?.outcome.passRate, wo?.outcome.passRate) }];
   });
   // Keep standalone reports useful. Compare only cases observed on both sides.
-  const comparison = cases.some(c => c.with) && cases.some(c => c.without);
+  const comparison = cases.some(c => c.with?.process.totalRuns) && cases.some(c => c.without?.process.totalRuns);
   const selected = comparison ? cases.filter(c => isNum(c.outcomeDelta)) : cases;
   const avg = (k) => mean(selected.map(c => c[k]?.outcome.passRate).filter(isNum));
   const [withRate, withoutRate] = [avg("with"), avg("without")];

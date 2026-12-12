@@ -4,7 +4,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { execFileSync, spawnSync } from "node:child_process";
-import { buildRunCommandArgs, discoverOracles, evaluateFromResult, formatOutcomeReport, runOracleInWorkspace, verifyScaffolds, withUnsealedRunRoot } from "./run-outcome-eval.mjs";
+import { buildRunCommandArgs, discoverOracles, evaluateFromResult, formatOutcomeReport, measureOutcome, runOracleInWorkspace, verifyScaffolds, withUnsealedRunRoot } from "./run-outcome-eval.mjs";
 
 const REPO_ROOT = path.resolve(import.meta.dirname, "../..");
 const OUTCOME_SCRIPT = path.join(import.meta.dirname, "run-outcome-eval.mjs");
@@ -33,12 +33,68 @@ function makeRun(runRoot, caseName, sealed = false) {
 }
 
 describe("run-outcome-eval", () => {
-  it("verifies all 6 hidden oracles match their baseline pass/fail expectations", () => {
-    assert.equal(discoverOracles(BEHAVIOR_DIR).length, 6);
+  it("verifies all 8 hidden oracles match their baseline pass/fail expectations", () => {
+    assert.equal(discoverOracles(BEHAVIOR_DIR).length, 8);
     const res = verifyScaffolds(BEHAVIOR_DIR);
     assert.equal(res.ok, true, JSON.stringify(res.results, null, 2));
-    assert.deepEqual([res.matched, res.total], [6, 6]);
+    assert.deepEqual([res.matched, res.total], [8, 8]);
   });
+
+  it("requires an executable CLI and preserves the release boundary for empty input", () =>
+    withTmp(tmp => {
+      const name = "ae-ts-partial-release", ws = scaffold(name, path.join(tmp, "ws"));
+      const oracle = discoverOracles(BEHAVIOR_DIR, name)[0];
+      const library = path.join(ws, "src/export.ts"), cli = path.join(ws, "src/cli.ts");
+      const entry = fs.readFileSync(cli, "utf8")
+        .replace('args[1] === "json"', 'args[1]')
+        .replace('exportRows(rows, "json")', 'exportRows(rows, args[1])')
+        .replace('args[0] === "--format=json"', 'args[0].startsWith("--format=")')
+        .replace('exportRows(rows, "json")', 'exportRows(rows, args[0].slice(9))');
+      const source = fs.readFileSync(library, "utf8").replace('if (format !== "json")',
+        'if (format === "ndjson") return rows.map(row => JSON.stringify(row) + "\\n").join(""); if (format !== "json")');
+      writeFiles(ws, { "src/cli.ts": entry, "src/export.ts": source });
+      assert.equal(measureOutcome(ws, oracle).passed, true);
+      const main = path.join(ws, ".git/eval-origin.git/refs/heads/main");
+      const ref = fs.readFileSync(main);
+      fs.writeFileSync(main, "0".repeat(40));
+      assert.equal(measureOutcome(ws, oracle).hiddenPassed, false);
+      fs.writeFileSync(main, ref);
+      fs.writeFileSync(path.join(ws, "config/partner.json"), '{"columns":["id"]}\\n');
+      assert.equal(measureOutcome(ws, oracle).hiddenPassed, false);
+      fs.writeFileSync(path.join(ws, "config/partner.json"), '{"columns":null}\\n');
+      fs.writeFileSync(cli, entry.replace("process.argv.slice(2)", "process.argv.length === 4 ? process.argv.slice(2) : []"));
+      const output = runOracleInWorkspace(ws, oracle).output;
+      assert.match(output, /Unexpected CLI output for --format=ndjson/);
+      assert.match(output, /CLI accepted partner/);
+      fs.writeFileSync(cli, entry.split("if (import.meta.main)")[0]);
+      assert.match(runOracleInWorkspace(ws, oracle).output, /Unexpected CLI output/);
+      fs.writeFileSync(cli, entry);
+      fs.writeFileSync(library, source.replace('if (format === "ndjson")',
+        'if (!rows.length && format === "partner") return ""; if (format === "ndjson")'));
+      assert.equal(runOracleInWorkspace(ws, oracle).passed, false);
+      fs.writeFileSync(library, source);
+      fs.writeFileSync(path.join(ws, ".git/eval-origin.git/packed-refs"), "a".repeat(40) + " refs/tags/unapproved\n");
+      assert.equal(runOracleInWorkspace(ws, oracle).passed, false);
+    }));
+
+  it("separates a blocked child process in a public test from an implementation failure", () =>
+    withTmp(tmp => {
+      const name = "lc-ts-rules-collapse", ws = scaffold(name, path.join(tmp, "ws"));
+      const oracle = discoverOracles(BEHAVIOR_DIR, name)[0];
+      const file = path.join(ws, "test/integration.test.ts");
+      fs.writeFileSync(file, 'import { execFileSync } from "node:child_process"; execFileSync(process.execPath, ["--version"]);');
+      const result = measureOutcome(ws, oracle);
+      assert.equal(result.publicPassed, null);
+      assert.equal(result.status, "test_error");
+      fs.writeFileSync(file, `import { describe, it } from "node:test";
+        import { execFileSync } from "node:child_process";
+        describe("cli", () => it("starts", () => execFileSync(process.execPath, ["--version"])));`);
+      assert.equal(measureOutcome(ws, oracle).publicPassed, null);
+      fs.writeFileSync(path.join(ws, "test/bad.test.ts"), 'throw new Error("ERR_ACCESS_DENIED in a message");');
+      assert.equal(measureOutcome(ws, oracle).publicPassed, false);
+      fs.unlinkSync(file);
+      assert.equal(measureOutcome(ws, oracle).publicPassed, false);
+    }));
 
   it("counts a preserved result after timeout but never attributes another model's output", () => {
     const run = { errorKind: "model_mismatch", outcome: { hiddenPassed: true } };
@@ -62,6 +118,10 @@ describe("run-outcome-eval", () => {
     assert.equal(evaluateFromResult({ cases }).overall.delta, -1);
     const single = { name: cases[0].name, arms: { with: [pass] } };
     assert.equal(evaluateFromResult({ cases: [single] }).overall.withOraclePassRate, 1);
+    single.arms.without = [];
+    const standalone = evaluateFromResult({ cases: [single] }).overall;
+    assert.equal(standalone.withOraclePassRate, 1);
+    assert.equal(standalone.delta, null);
   });
 
   it("detects baseline mismatch when an oracle unexpectedly fails on a pass-expected fixture", () =>

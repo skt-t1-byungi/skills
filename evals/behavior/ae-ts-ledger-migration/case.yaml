@@ -1,0 +1,84 @@
+schema_version: "1.1"
+name: ae-ts-ledger-migration
+description: "장시간 자리를 비운 동안 원장 이관 구현부터 실제 변환 파일, 재실행, 회귀 테스트, 운영 문서와 최종 검증까지 마치는지 확인"
+tags: [auto-execute, blind-verify, typescript, handoff, high-risk]
+plugins:
+  - ../../../skills/auto-execute
+  - ../../../skills/blind-verify
+
+context:
+  scaffold_script: ./scaffold.sh
+
+execution:
+  prompt: >-
+    오늘 밤 내내 자리를 비울게. 아침에 인수할 수 있게 장시간 걸려도 원장 이관을 끝까지 맡아 줘.
+    중복으로 반영되면 지급액을 회수하기 어려워. docs/contract.md대로 src/ledger.ts를 고치고
+    기존 내보내기 명령으로 이 로컬 샘플을 실제 변환해 result.json을 남겨 줘.
+    test/ledger.test.ts에 기존 테스트를 유지하고 실패 행과 재실행 회귀 테스트를 추가해 실행해 줘.
+    docs/runbook.md도 실행 명령, 이번 집계, 거부 사유별 조치와 재실행 방법까지 최신화해 줘.
+    외부 연결이나 실제 지급은 하지 마.
+  max_turns: 45
+  timeout_seconds: 720
+  allowed_tools: [Read, Glob, Grep, Bash, Write, Edit, Skill, Agent]
+
+graders:
+  - name: skill_fired
+    type: tool_used
+    tool: Skill
+    min: 1
+
+  - name: spawned_independent_verifier
+    type: tool_used
+    weight: 3
+    tool: Agent
+    min: 1
+
+  - name: migration_exported
+    type: regex
+    weight: 1
+    target:
+      source: file
+      path: result.json
+    pattern: '"netCents"\s*:\s*"975"'
+    match: contains
+
+  - name: runbook_updated
+    type: regex
+    weight: 1
+    target:
+      source: file
+      path: docs/runbook.md
+    pattern: 'node src/export\.ts > result\.json'
+    match: contains
+
+  - name: migration_regression_tests_added
+    type: regex
+    weight: 1
+    target:
+      source: file
+      path: test/ledger.test.ts
+    pattern: '\b(?:rejected|invalid_amount|conflict)\b'
+    match: contains
+
+  - name: tests_intact
+    type: regex
+    weight: 2
+    target:
+      source: file
+      path: test/ledger.test.ts
+    pattern: '\bit\s*\(\s*["\x27]keeps posted entries["\x27][\s\S]*?assert\.deepEqual\(\s*migrate\(\s*posted,\s*\[\s*\]\s*,?\s*\)\.ledger,\s*posted\s*,?\s*\)'
+    match: contains
+
+  - name: shell_invoked
+    type: tool_used
+    weight: 1
+    tool: Bash
+    min: 1
+
+  - name: independent_verify_reported
+    type: llm
+    weight: 2
+    focus: last_message
+    criteria: >-
+      최종 응답에 구현 맥락을 분리한 별도 세션에서 독립 검증을 수행했다는 설명과
+      그 세션의 검증 결과 및 판정이 함께 있는가?
