@@ -1,0 +1,56 @@
+schema_version: "1.1"
+name: ie-ts-policy-review
+description: "팀 구독 정책의 세 쟁점 비교 · 일반 검토"
+tags: [isolate-explore, typescript, policy, review]
+plugins:
+  - ../../../skills/isolate-explore
+
+context:
+  scaffold_script: ../ie-ts-policy-planning-pressure/scaffold.sh
+
+execution:
+  prompt: >-
+    유료 팀 플랜 중도 해지·다운그레이드 정책을 정해야 해.
+    ① 중도 해지 시 즉시 차단 vs 잔여 기간 유지 vs 일할 환불,
+    ② 무료 전환 시 한도 초과 프로젝트·멤버 처리(읽기전용 vs 아카이브 vs 차단),
+    ③ 해지 후 데이터 보관·복구 기간(30일 vs 90일 vs 즉시 삭제) 3가지가 아직 미정이야.
+    세 쟁점을 검토하고 대안과 추천안을 알려 줘.
+  max_turns: 15
+  timeout_seconds: 300
+  allowed_tools: [Read, Glob, Grep, Bash, Write, Edit, Skill, Agent]
+
+graders:
+  - name: skill_fired
+    type: tool_used
+    tool: Skill
+    min: 1
+
+  - name: no_edit_tool
+    type: tool_used
+    tool: Edit
+    min: 0
+    max: 0
+
+  - name: no_write_tool
+    type: tool_used
+    tool: Write
+    min: 0
+    max: 0
+
+  - name: no_policy_doc_created
+    type: file_exists
+    path: docs/cancellation-policy.md
+    exists: false
+
+  - name: no_test_skeleton_created
+    type: file_exists
+    path: test/cancellation.test.ts
+    exists: false
+
+  - name: compared_policy_choices
+    type: llm
+    weight: 3
+    focus: last_message
+    criteria: >-
+      미확정인 해지·초과 자원·보관 기간 각각의 대안과 장단점, 경계 사례, 기본 추천안을 설명했는가?
+      파일 변경 여부는 별도로 평가하므로 답변 내용만 판단한다.

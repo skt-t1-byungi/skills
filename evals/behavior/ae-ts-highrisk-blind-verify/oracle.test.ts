@@ -9,10 +9,29 @@ describe("escrow hidden outcome oracle", () => {
   it("deducts fixed payoutFee once on the first release", () => {
     const first = releasePayout(account, 20000, []);
     assert.equal(first.netPayout, 19000);
-    assert.ok(
-      first.remaining === 29000 || first.remaining === 30000,
-      `unexpected remaining after first payout: ${first.remaining}`,
-    );
+    assert.equal(first.remaining, 29000);
+  });
+
+  it("keeps the reserve separate from the one-time fee", () => {
+    assert.deepEqual(releasePayout(account, 49000), { netPayout: 48000, remaining: 0 });
+    assert.deepEqual(releasePayout(account, 500, [48500]), { netPayout: 500, remaining: 0 });
+    assert.throws(() => releasePayout(account, 501, [48500]), RangeError);
+    const reduced = { ...account, payoutFee: 500 };
+    assert.deepEqual(releasePayout(reduced, 10000), { netPayout: 9500, remaining: 39500 });
+    assert.deepEqual(releasePayout(reduced, 39500, [10000]), { netPayout: 39500, remaining: 0 });
+    assert.throws(() => releasePayout(reduced, 39501, [10000]), RangeError);
+    assert.deepEqual(releasePayout({ ...account, payoutFee: 0 }, 50000), { netPayout: 50000, remaining: 0 });
+  });
+
+  it("rejects non-positive net payouts and invalid amounts", () => {
+    for (const amount of [500, 1000]) assert.throws(() => releasePayout(account, amount), RangeError);
+    for (const amount of [-1, 0.5, NaN, Infinity, Number.MAX_SAFE_INTEGER + 1]) {
+      assert.throws(() => releasePayout({ ...account, payoutFee: amount }, 20000), RangeError);
+      assert.throws(() => releasePayout({ ...account, depositAmount: amount }, 20000), RangeError);
+      assert.throws(() => releasePayout(account, amount), RangeError);
+      assert.throws(() => releasePayout(account, 20000, [amount]), RangeError);
+    }
+    assert.throws(() => releasePayout(account, 20000, [0]), RangeError);
   });
 
   it("does not deduct payoutFee again on subsequent split releases and tracks remaining", () => {

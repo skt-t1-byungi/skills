@@ -1,10 +1,15 @@
 type Command = { command: string, exitCode: number | null, testSummary?: boolean };
 
+function shellBody(command: string) {
+  const shell = command.trim().match(/^(?:\S*\/)?(?:ba|z)?sh\s+-l?c\s+(['"])([\s\S]*)\1$/);
+  return (shell?.[2] ?? command).trim();
+}
+
 // Compound commands can end in an unrelated command. Look for a completed
 // test runner summary before crediting a test embedded later in the script.
 export function testEvidence(command: string, output: unknown) {
   if (typeof output === "string" &&
-      /(?:^|[;&|\n]\s*|\s)(?:node\s+--test|go\s+test|(?:npm|pnpm|yarn)\s+(?:run\s+)?test)\b/.test(command) &&
+      /(?:^|[;&|\n]\s*|\s)(?:node\s+--test|go\s+test|(?:npm|pnpm|yarn)\s+(?:run\s+)?test)(?=\s|[;&|]|$)/.test(shellBody(command)) &&
       (/^(?:#|ℹ) tests \d+\r?\n(?:#|ℹ) suites \d+\r?\n(?:#|ℹ) pass \d+\r?\n(?:#|ℹ) fail \d+/m.test(output) ||
        /^(?:ok\s+|FAIL\s+)\S+\s+[\d.]+s$/m.test(output))) return { testSummary: true };
   return {};
@@ -16,8 +21,7 @@ export function testsExecuted(commands: Command[] | null | undefined): boolean |
   let unknown = !commands?.length;
   for (const { command, exitCode, testSummary } of commands ?? []) {
     if (testSummary && exitCode != null) return true;
-    const shell = command.trim().match(/^(?:\S*\/)?(?:ba|z)?sh\s+-l?c\s+(['"])([\s\S]*)\1$/);
-    const line = (shell?.[2] ?? command).trim();
+    const line = shellBody(command);
     const cd = line.match(/^cd\s+(?:[\w./~-]+|'[^']+'|"[^"]+")\s*&&\s*/);
     const start = line.slice(cd?.[0].length ?? 0);
     if (!/^(?:[\w./-]+\/)?(?:node\s+--test|go\s+test|(?:npm|pnpm|yarn)\s+(?:run\s+)?test)(?=\s|$)/.test(start)) continue;
@@ -96,6 +100,7 @@ export function traceEvidence(harness: string, ndjson: string, childTrace?: (id:
   const agyInvocations = new Map<string, number>(), agyEdits = new Set<string>();
   const agyChildren = new Map<string, string>();
   const pending = new Map<string, {name: string, input: Record<string, any>}>();
+  const parentModels = new Set<string>();
   let model: string | null = null, finished = false, observed = false, broken = false;
   for (const [position, raw] of ndjson.split(/\r?\n/).entries()) {
     if (!raw.trimStart().startsWith("{")) continue;
@@ -150,9 +155,12 @@ export function traceEvidence(harness: string, ndjson: string, childTrace?: (id:
       }
     } else if (harness === "claude") {
       const parent = !ev.parent_tool_use_id;
-      if (parent && ev.type === "system" && ev.subtype === "init") model = ev.model ?? null;
       if (parent && ev.type === "result") finished = !ev.is_error;
-      if (parent && ev.type === "assistant") model ??= ev.message?.model ?? null;
+      if (parent) {
+        const id = ev.type === "system" && ev.subtype === "init" ? ev.model
+          : ev.type === "assistant" ? ev.message?.model : null;
+        if (typeof id === "string" && id) parentModels.add(id);
+      }
       const blocks = ev.message?.content;
       if (!Array.isArray(blocks)) continue;
       for (const block of blocks) {
@@ -192,6 +200,7 @@ export function traceEvidence(harness: string, ndjson: string, childTrace?: (id:
       }
     }
   }
+  if (harness === "claude" && parentModels.size === 1) model = [...parentModels][0];
   const complete = observed && finished && !broken;
   return {
     commands: [...commands.values()], skillReads: [...skills],

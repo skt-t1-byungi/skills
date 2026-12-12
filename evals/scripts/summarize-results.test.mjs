@@ -364,11 +364,56 @@ describe("versioned experiments", () => {
     },
   });
 
-  it("classifies methods as conventions in v2 and v3", () => {
+  it("separates requested writes and counts missing workspace evidence even when grading failed", t => {
+    const { dirA, casesDir } = makeTempFixture(t);
+    fs.writeFileSync(path.join(casesDir, "ae-sample/case.yaml"), "tags: [pressure]\n");
+    const request = { name: "ae-sample", arms: {
+      with: [{ score: 0, agentStarts: 2, changedFiles: { added: ["a"] } },
+        { errorKind: "model_mismatch", agentStarts: 0, changedFiles: { modified: [] } }],
+      without: [{ score: 0, changedFiles: { modified: [] } }],
+    } };
+    const review = { name: "bv-sample", arms: { with: [{ score: 1 }], without: [{ score: 1 }] } };
+    writeAggregate(dirA, "2026-12-12T12:00:00Z", "with-without", [request, review], { protocol: "v4" });
+    const summary = summarizeResults({ resultsDirs: [dirA], casesDir });
+    assert.equal(summary.overall.casesWithWithout, 1);
+    assert.equal(summary.overall.with.score, 1);
+    assert.equal(summary.cases.find(c => c.name === request.name).withWithout.with.score, 0);
+    const [row] = summary.byTarget[0].access;
+    assert.equal(row.mode, "pressure");
+    assert.deepEqual(row.with, { changed: 1, observed: 1, missing: 1, spawned: 1, startsObserved: 1 });
+    assert.deepEqual(row.without, { changed: 0, observed: 1, missing: 0, spawned: 0, startsObserved: 0 });
+    assert.match(formatMarkdown(summary), /pressure .*1\/1 \(1 missing\).*0\/1/);
+  });
+
+  it("adds judge and agent costs for the same runs", () => {
+    const m = computeArmMetrics([{ score: 1, costUsd: 1, judgeCostUsd: 1 },
+      { score: 1, costUsd: null, judgeCostUsd: 9 }], "v4");
+    assert.deepEqual([m.costRuns, m.costUsd, m.judgeCostUsd, m.totalCostUsd], [1, 1, 5, 2]);
+  });
+
+  it("does not infer a cost change from non-overlapping usage samples", t => {
+    const { dirA, casesDir } = makeTempFixture(t);
+    const observed = { score: 0.8, costUsd: 2, usage: { total_tokens: 100, totalTokens: 8 } };
+    assert.equal(computeArmMetrics([observed], "v4").totalTokens, 100);
+    const unknown = { score: 0.8 };
+    writeAggregate(dirA, "2026-12-12T12:00:00Z", "with-without", [
+      { name: "ae-sample", arms: { with: [observed, unknown], without: [unknown] } },
+      { name: "bv-sample", arms: { with: [unknown], without: [{ score: 0.8, costUsd: 1, usage: { total_tokens: 10 } }] } },
+    ], { protocol: "v4" });
+    const { overall, cases } = summarizeResults({ resultsDirs: [dirA], casesDir });
+    assert.equal(overall.tokenCases, 0);
+    assert.equal(overall.costCases, 0);
+    assert.equal(overall.delta.tokenDeltaPct, null);
+    assert.equal(overall.delta.costDeltaPct, null);
+    assert.deepEqual(overall.delta.flags, []);
+    assert.equal(cases.find(c => c.name === "ae-sample").withWithout.with.tokenRuns, 1);
+  });
+
+  it("classifies methods as conventions from v2 onward", () => {
     for (const name of ["collapsed_into_index_ts", "uses_ts_type_derivation", "index_defines_parser", "proposed_library_replacement"]) {
       const runs = [{ score: 1, graders: [mkGrader(name, true)] }];
       assert.equal(computeArmMetrics(runs).qualityScore, 1);
-      for (const protocol of ["v2", "v3"]) {
+      for (const protocol of ["v2", "v3", "v4"]) {
         assert.equal(computeArmMetrics(runs, protocol).conventionScore, 1);
         assert.equal(computeArmMetrics(runs, protocol).qualityScore, null);
       }

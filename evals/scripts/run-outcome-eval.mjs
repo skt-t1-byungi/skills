@@ -4,7 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { execFileSync, spawnSync } from "node:child_process";
 import { parseArgs } from "node:util";
-import { computeArmMetrics, mean, sanitizeText } from "./summarize-results.mjs";
+import { attributable, computeArmMetrics, mean, sanitizeText } from "./summarize-results.mjs";
 
 const DEFAULT_REPO_ROOT = path.resolve(import.meta.dirname, "../..");
 const DEFAULT_CASES_DIR = path.join(DEFAULT_REPO_ROOT, "evals/behavior");
@@ -73,7 +73,7 @@ export const runOracleInWorkspace = (workspaceDir, oracle) => withTempDir("outco
     output: sanitizeText(results.map(r => `${r.stdout ?? ""}${r.stderr ?? ""}`.trim()).join("\n").trim()) };
 });
 
-// The five implementation cases have a public suite and a hidden contract.
+// The implementation cases have a public suite and a hidden contract.
 // Run on copies, before the agent workspace can be discarded.
 export function measureOutcome(cwd, oracle) {
   if (!oracle) return null;
@@ -156,14 +156,13 @@ function evaluateArm(runs, oracle, ctx) {
   for (const [i, r] of (runs ?? []).entries()) {
     const runRoot = getRunRoot(r);
     try {
-      if (!r) continue;
+      if (!attributable(r)) continue;
       if (r.outcome && "hiddenPassed" in r.outcome) {
         const passed = r.outcome.hiddenPassed;
         runOutcomes.push({ index: i, status: passed === null ? "test_error" : passed ? "pass" : "fail", passed, processScore: r.score,
           processOutcomeGap: r.score === 1 && passed === false, output: r.outcome.detail ?? "" });
         continue;
       }
-      if (r.error && !["unscored", "judge_error"].includes(r.errorKind)) continue;
       runOutcomes.push(withUnsealedRunRoot(runRoot, () => {
         const ws = resolveRunWorkspace(r, { ...ctx, index: i });
         if (!ws) return { index: i, status: "missing_workspace", passed: null, processScore: r.score ?? null };
@@ -188,7 +187,10 @@ export function evaluateFromResult(aggregateData, { casesDir = DEFAULT_CASES_DIR
       for (const r of d?.outcome.runs ?? []) if (r.processOutcomeGap) gaps.push({ caseName: c.name, arm, runIndex: r.index, processScore: r.processScore, output: r.output });
     return [{ name: c.name, kind: oracle.kind, baseline: oracle.baseline, with: w, without: wo, outcomeDelta: diff4(w?.outcome.passRate, wo?.outcome.passRate) }];
   });
-  const avg = (k) => { const v = cases.map((c) => c[k]?.outcome.passRate).filter(isNum); return v.length ? mean(v) : null; };
+  // Keep standalone reports useful. Compare only cases observed on both sides.
+  const comparison = cases.some(c => c.with) && cases.some(c => c.without);
+  const selected = comparison ? cases.filter(c => isNum(c.outcomeDelta)) : cases;
+  const avg = (k) => mean(selected.map(c => c[k]?.outcome.passRate).filter(isNum));
   const [withRate, withoutRate] = [avg("with"), avg("without")];
   return { casesEvaluated: cases.length, overall: { withOraclePassRate: withRate, withoutOraclePassRate: withoutRate, delta: diff4(withRate, withoutRate), processOutcomeGaps: gaps.length }, cases, gaps };
 }
@@ -231,7 +233,7 @@ export const buildRunCommandArgs = ({ caseGlob = "*", runs = 1, ablation = "with
   ...(maxCostUsd !== undefined ? ["--max-cost-usd", String(maxCostUsd)] : []),
 ];
 
-export function runCli(argv = process.argv.slice(2)) {
+export async function runCli(argv = process.argv.slice(2)) {
   const str = (def, short) => ({ type: "string", ...(def !== undefined && { default: def }), ...(short && { short }) });
   const bool = (short) => ({ type: "boolean", default: false, ...(short && { short }) });
   const { values: v } = parseArgs({ args: argv, strict: true, options: {
@@ -258,8 +260,13 @@ export function runCli(argv = process.argv.slice(2)) {
     const hasJson = (fs.statSync(tmpOut, { throwIfNoEntry: false })?.size ?? 0) > 0;
     if (res.status !== 0 && !(res.status === 2 && hasJson)) throw new Error(`claude plugin eval exited with code ${res.status ?? 1}`);
     if (res.status === 2) process.stderr.write("Warning: claude plugin eval hit --max-cost-usd ceiling (exit 2); evaluating completed runs.\n");
-    return (runJoin(readJson(tmpOut)), res.status ?? 0);
+    const { normalizeClaude } = await import("./normalize-claude.ts");
+    runJoin(normalizeClaude(readJson(tmpOut), "outcome"));
+    return res.status ?? 0;
   } finally { fs.rmSync(tmpOut, { force: true }); }
 }
 
-if (import.meta.main) try { process.exitCode = runCli(); } catch (err) { process.stderr.write(`Error: ${sanitizeText(err?.message ?? String(err))}\n`); process.exitCode = 1; }
+if (import.meta.main) runCli().then(code => { process.exitCode = code; }).catch(err => {
+  process.stderr.write(`Error: ${sanitizeText(err?.message ?? String(err))}\n`);
+  process.exitCode = 1;
+});

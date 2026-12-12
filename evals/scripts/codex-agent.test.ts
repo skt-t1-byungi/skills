@@ -40,7 +40,9 @@ it("does not treat missing or invalid observations as a completed trial", () => 
   assert.equal(parseCodexStream(trace).agentStarts, null);
   assert.equal(parseCodexStream(trace).agentCompleted, null);
   assert.equal(parseCodexStream(trace, { exitCode: 2 }).ok, false);
-  assert.equal(parseCodexStream(trace, { model: "a", actualModel: "b" }).errorKind, "model_mismatch");
+  for (const timedOut of [false, true]) {
+    assert.equal(parseCodexStream(trace, { model: "a", actualModel: "b", timedOut }).errorKind, "model_mismatch");
+  }
   const partial = parseCodexStream(jsonl(begin, command, { type: "turn.failed", error: { message: "usage limit reached" } }));
   assert.equal(partial.isQuotaError, true);
   assert.equal(partial.commands[0].exitCode, 1);
@@ -84,7 +86,8 @@ it("runs the staged CLI without inheriting credentials beyond its disposable hom
   assert.equal(r.response, "final answer");
   assert.ok(cleaned());
   const timeout = await runCodexAgent({ cwd, prompt: "slow", timeoutSec: 0.1 });
-  assert.equal(timeout.errorKind, "timeout");
+  // The stalled fixture never emits a model identifier.
+  assert.equal(timeout.errorKind, "unverified_model");
   assert.ok(cleaned());
   fs.writeFileSync(path.join(cwd, "leak"), "");
   await assert.rejects(runCodexAgent({ cwd, prompt: "bad" }), /Unexpected skill/);

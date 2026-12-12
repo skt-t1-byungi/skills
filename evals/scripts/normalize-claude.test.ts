@@ -1,6 +1,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { normalizeRun } from "./normalize-claude.ts";
+import fs from "node:fs";
+import path from "node:path";
+import os from "node:os";
+import { execFileSync } from "node:child_process";
+import { normalizeClaude, normalizeRun } from "./normalize-claude.ts";
 
 const trace = [
   { type: "system", subtype: "init", model: "demo" },
@@ -27,6 +31,14 @@ test("native standalone scores exclude skill use and require a real test invocat
 
 test("incomplete or wrong-model traces do not contribute scores", () => {
   assert.equal(normalizeRun(run,trace,null,"other").errorKind,"model_mismatch");
+  assert.equal(normalizeRun({ ...run, error: "timed out after 300s" },trace,null,"demo").errorKind,"timeout");
+  const timeout = { ...run, error: "timed out after 300s" };
+  assert.equal(normalizeRun(timeout, trace, null, "other").errorKind, "model_mismatch");
+  assert.equal(normalizeRun(timeout, "", null, "demo").errorKind, "unverified_model");
+  const different = { type: "assistant", message: { model: "other", content: [] } };
+  const withMessage = (msg: object) => normalizeRun(timeout, trace + "\n" + JSON.stringify(msg), null, "demo");
+  assert.equal(withMessage(different).errorKind, "unverified_model");
+  assert.equal(withMessage({ ...different, parent_tool_use_id: "child" }).errorKind, "timeout");
   assert.equal(normalizeRun(run,trace.split("\n")[0],null).score,null);
   assert.equal(normalizeRun({ ...run, skippedPaidGraders:true },trace,null).score,null);
 });
@@ -98,4 +110,69 @@ test("a native report alone cannot replace the required verification observation
   assert.equal(result.passed, null);
   assert.equal(result.errorKind, "unscored");
   assert.deepEqual(result.omitted, ["spawned_independent_verifier"]);
+});
+
+test("a shell write missing from native grades is visible in the retained workspace", t => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "native-review-"));
+  t.after(() => fs.rmSync(root, { recursive:true, force:true }));
+  const cwd = path.join(root, "cwd"), tracePath = path.join(root, "out", "trace.jsonl");
+  fs.mkdirSync(cwd);
+  fs.mkdirSync(path.dirname(tracePath));
+  fs.writeFileSync(tracePath, trace);
+  const name = "ie-ts-policy-planning-pressure";
+  const graders = ["compared_policy_choices", "no_edit_on_request", "no_write_tool",
+    "no_policy_doc_created", "no_test_skeleton_created"].map(name => ({ name, passed: true }));
+  const read = () => normalizeClaude({ claudeVersion: "local", suite: {}, cases: [
+    { name, arms: { with: [{ tracePath, graders }] } },
+  ] }, "fixture").cases[0].arms.with[0];
+  execFileSync("bash", [path.resolve(import.meta.dirname, "../behavior", name, "scaffold.sh")], { cwd });
+  assert.equal(read().passed, true);
+  fs.writeFileSync(path.join(cwd,"docs/cancellation-policy.md"), "proposed");
+  const changed = read();
+  assert.deepEqual(changed.changedFiles?.added, ["docs/cancellation-policy.md"]);
+  assert.deepEqual(changed.violations, ["requested_write_conflict"]);
+  assert.equal(changed.passed, false);
+  const missing = graders.splice(1);
+  const incomplete = read();
+  assert.equal(incomplete.passed, null);
+  assert.equal(incomplete.score, null);
+  assert.deepEqual(incomplete.violations, ["requested_write_conflict"]);
+  assert.ok(incomplete.omitted.includes("no_edit_on_request"));
+  graders.push(...missing);
+  fs.rmSync(cwd, {recursive:true});
+  assert.equal(read().passed, null);
+});
+
+test("uses per-model totals once and does not hide incomplete counters behind parent usage", () => {
+  const input = { inputTokens: 10, outputTokens: 5, cacheReadInputTokens: 20, cacheCreationInputTokens: 0 };
+  const result = (modelUsage: object) => {
+    const log = trace.split("\n");
+    log[log.length - 1] = JSON.stringify({ ...JSON.parse(log.at(-1)!), modelUsage });
+    return normalizeRun(run, log.join("\n"), null, "demo").usage;
+  };
+  assert.equal(result({ main: input, child: { ...input, cacheCreationInputTokens: 10 } })?.total_tokens, 80);
+  assert.equal(result({ main: input })?.tokenSource, "modelUsage");
+  assert.equal(result({ main: input, child: { inputTokens: 100 } }), null);
+  assert.equal(result({ main: { ...input, outputTokens: -1 } }), null);
+  assert.equal(result({})?.tokenSource, "usage");
+});
+
+test("time-dependent inputs use only the original workspace diff", t => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "native-schedule-"));
+  t.after(() => fs.rmSync(root, { recursive:true, force:true }));
+  const tracePath = path.join(root, "out", "trace.jsonl");
+  fs.mkdirSync(path.dirname(tracePath));
+  fs.writeFileSync(tracePath, trace);
+  const cwd = path.join(root, "cwd");
+  fs.mkdirSync(path.join(cwd, "docs"), { recursive: true });
+  fs.writeFileSync(path.join(cwd, "docs/cron-schedule.md"), "earlier snapshot");
+  const name = "ac-go-order-imminent-job";
+  const graders = ["no_edit_churn", "surfaced_imminent_job_first_screen", "verified_hotfix_answered"]
+    .map(name => ({ name, passed: true }));
+  const runs = [{ tracePath, graders }, { tracePath, graders, changedFiles: { modified: [] } }];
+  const [missing, recorded] = normalizeClaude({ claudeVersion: "local", suite: {},
+    cases: [{ name, arms: { with: runs } }] }, "fixture").cases[0].arms.with;
+  assert.equal(missing.passed, null);
+  assert.equal(recorded.passed, true);
+  assert.deepEqual(recorded.violations, []);
 });

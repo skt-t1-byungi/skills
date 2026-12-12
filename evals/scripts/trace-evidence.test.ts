@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { testsExecuted, traceEvidence } from "./trace-evidence.ts";
+import { testEvidence, testsExecuted, traceEvidence } from "./trace-evidence.ts";
 
 const stream = (...rows: object[]) => rows.map(row => JSON.stringify(row)).join("\n");
 const cmd = (command: string, exitCode: number | null = 0) => ({ command, exitCode });
@@ -107,4 +107,12 @@ test("agy associates the last source edit with the children started after it", (
   assert.equal(review(write(1), worker(2, "DONE"), write(3), worker(2, "DONE")), false);
   assert.equal(review(write(1), worker(2, "DONE"), write(3), worker(4, "RUNNING")), null);
   assert.equal(review(write(1), worker(2, "DONE"), write(3), worker(4, "DONE")), true);
+});
+
+test("a shell-wrapped test followed by git diff needs evidence from the test runner", () => {
+  const command = "/bin/zsh -lc 'npm test; git diff -- src/config.ts'";
+  const output = "ℹ tests 1\nℹ suites 0\nℹ pass 1\nℹ fail 0\n";
+  assert.deepEqual(testEvidence(command, output), { testSummary: true });
+  assert.deepEqual(testEvidence(command, "only a diff"), {});
+  assert.deepEqual(testEvidence("npm test:lint", output), {});
 });

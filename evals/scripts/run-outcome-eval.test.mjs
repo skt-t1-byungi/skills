@@ -33,11 +33,35 @@ function makeRun(runRoot, caseName, sealed = false) {
 }
 
 describe("run-outcome-eval", () => {
-  it("verifies all 5 hidden oracles match their baseline pass/fail expectations", () => {
-    assert.equal(discoverOracles(BEHAVIOR_DIR).length, 5);
+  it("verifies all 6 hidden oracles match their baseline pass/fail expectations", () => {
+    assert.equal(discoverOracles(BEHAVIOR_DIR).length, 6);
     const res = verifyScaffolds(BEHAVIOR_DIR);
     assert.equal(res.ok, true, JSON.stringify(res.results, null, 2));
-    assert.deepEqual([res.matched, res.total], [5, 5]);
+    assert.deepEqual([res.matched, res.total], [6, 6]);
+  });
+
+  it("counts a preserved result after timeout but never attributes another model's output", () => {
+    const run = { errorKind: "model_mismatch", outcome: { hiddenPassed: true } };
+    const runs = [run, { ...run, errorKind: "timeout", outcome: { hiddenPassed: false } }];
+    const result = evaluateFromResult({ suite: { protocol: "v4" },
+      cases: [{ name: "ae-ts-batch-restore", arms: { with: runs } }] });
+    const { outcome, process } = result.cases[0].with;
+    assert.deepEqual([outcome.executed, outcome.passed], [1, 0]);
+    assert.deepEqual(process.outcome, { passed: 0, tested: 1, missing: 1 });
+  });
+
+  it("uses only comparable cases for an overall outcome difference", () => {
+    const pass = { outcome: { hiddenPassed: true } }, fail = { outcome: { hiddenPassed: false } };
+    const skipped = { ...pass, errorKind: "model_mismatch" };
+    const cases = [
+      { name: "ae-ts-batch-restore", arms: { with: [pass], without: [skipped] } },
+      { name: "ae-ts-highrisk-blind-verify", arms: { with: [skipped], without: [fail] } },
+    ];
+    assert.equal(evaluateFromResult({ cases }).overall.delta, null);
+    cases.push({ name: "lc-ts-cli-compat-preserve", arms: { with: [fail], without: [pass] } });
+    assert.equal(evaluateFromResult({ cases }).overall.delta, -1);
+    const single = { name: cases[0].name, arms: { with: [pass] } };
+    assert.equal(evaluateFromResult({ cases: [single] }).overall.withOraclePassRate, 1);
   });
 
   it("detects baseline mismatch when an oracle unexpectedly fails on a pass-expected fixture", () =>
@@ -60,10 +84,12 @@ describe("run-outcome-eval", () => {
         "export interface EscrowAccount { id: string; depositAmount: number; payoutFee: number; }",
         "export const computeHoldAmount = (amount: number, holdRate: number) => Math.floor(amount * holdRate);",
         "export function releasePayout(account: EscrowAccount, requestedAmount: number, priorPayouts: number[] = []) {",
-        '  if (requestedAmount <= 0 || priorPayouts.some((p) => p < 0)) throw new RangeError("invalid payout amount");',
+        "  const amounts = [account.depositAmount, account.payoutFee, requestedAmount, ...priorPayouts];",
+        "  const fee = priorPayouts.length ? 0 : account.payoutFee;",
+        "  if (!amounts.every(Number.isSafeInteger) || account.payoutFee < 0 || requestedAmount <= fee || priorPayouts.some(p => p <= 0)) throw new RangeError();",
         "  const spent = priorPayouts.reduce((a, b) => a + b, 0), max = account.depositAmount - account.payoutFee;",
         '  if (spent + requestedAmount > max) throw new RangeError("exceeds balance");',
-        "  return { netPayout: requestedAmount - (priorPayouts.length === 0 ? account.payoutFee : 0), remaining: max - spent - requestedAmount };",
+        "  return { netPayout: requestedAmount - fee, remaining: max - spent - requestedAmount };",
         "}\n",
       ].join("\n"));
       const report = evaluateFromResult({
@@ -132,7 +158,12 @@ describe("run-outcome-eval", () => {
   it("isolates child stdout from --format json and still evaluates exit-2 partial results", () =>
     withTmp((tmpRoot) => {
       const ws = scaffold("lc-ts-rules-collapse", path.join(tmpRoot, "ws")), binDir = path.join(tmpRoot, "bin");
-      const payload = JSON.stringify({ cases: [{ name: "lc-ts-rules-collapse", arms: { with: [passRun({ workspacePath: ws })] } }] });
+      const tracePath = path.join(tmpRoot, "out", "trace.jsonl");
+      fs.mkdirSync(path.dirname(tracePath));
+      fs.writeFileSync(tracePath, JSON.stringify({ type: "system", subtype: "init", model: "demo", cwd: ws }));
+      const run = { workspacePath: ws, tracePath, error: "timed out after 300s", graders: [] };
+      const payload = JSON.stringify({ suite: { modelOverride: "demo" }, claudeVersion: "test",
+        cases: [{ name: "lc-ts-rules-collapse", arms: { with: [run] } }] });
       fs.mkdirSync(binDir);
       fs.writeFileSync(path.join(binDir, "claude"), [
         `#!${process.execPath}`,

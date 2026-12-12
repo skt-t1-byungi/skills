@@ -1,6 +1,6 @@
 # 스킬 평가
 
-설치할 스킬을 고르는 첫 턴은 [트리거 문항](trigger/queries.json)으로, 로드 후의 행동은 [행동 케이스](behavior/)로 평가한다. 행동 점수와 코드의 정확성은 따로 본다. [Opus·Neon의 기존 기준선](behavior/BENCHMARK.md)과 [Astra 28문항과 세 모델 후속 비교](behavior/LINK-STUDY.md#후속-비교)는 채점 방식이 달라 분리했다.
+설치할 스킬을 고르는 첫 턴은 [트리거 문항](trigger/queries.json)으로, 로드 후의 행동은 [행동 케이스](behavior/)로 평가한다. 행동 점수와 코드의 정확성은 따로 본다. [Opus·Neon의 기존 기준선](behavior/BENCHMARK.md)과 [Astra 28문항과 세 모델 후속 비교](behavior/LINK-STUDY.md#후속-비교)는 채점 방식이 달라 분리했다. [정책 검토와 독립 검증 재측정](behavior/LINK-STUDY.md#정책-검토와-독립-검증-재측정)에는 원본 기록을 대조한 결과도 표시했다.
 
 ## 로컬 검증
 
@@ -28,10 +28,10 @@ claude plugin eval . --eval-dir evals/behavior --case 'lc-*' \
   --allow-tools Bash Write Edit Agent --trust-plugin --no-publish --keep-temp \
   --json "$PWD/evals/behavior/results/cli-native/aggregate-result.json"
 
-# 원본을 보존하고 실행 기록과 테스트 결과를 반영한 v3 파일을 새로 만든다.
+# 원본을 보존하고 실행 기록과 테스트 결과를 반영한 v4 파일을 새로 만든다.
 node evals/scripts/normalize-claude.ts \
   evals/behavior/results/cli-native/aggregate-result.json \
-  evals/behavior/results/cli-v3/aggregate-result.json
+  evals/behavior/results/cli-v4/aggregate-result.json
 
 node evals/scripts/run-agy-eval.mjs --case 'lc-*' \
   --model gemini-4-neon-high --judge-model sonnet --runs 2 --keep-temp
@@ -59,20 +59,28 @@ Codex CLI 0.177.1에서 `gpt-6.3-astra`, `medium`을 사용했다. 다른 실행
 ### 결과 해석
 
 - **깨끗한 기준선.** `agy`는 전역 스킬과 규칙도 읽는다. 비교할 때는 이 저장소의 스킬과 관련 상시 규칙이 없는 환경을 사용한다. 러너는 대상 스킬 충돌을 검사하며 `--dry-run`으로 케이스와 충돌을 미리 확인할 수 있다. 브라우저를 실행하는 `dq-*`는 Neon 기준선에서 `--timeout 480`을 사용했다.
-- **성과와 제약.** 변경 파일, 필수 테스트 보존, 모의 원격 저장소의 상태를 먼저 확인한다. 구현 5문항에서는 공개 테스트와 숨은 테스트를 별도로 실행한다. CLI 호환성은 외부 코드의 타입 검사도 포함한다. 읽기 전용·조기 경고가 과제의 목적이면 그 행동 자체가 성과다.
+- **성과와 제약.** 변경 파일, 필수 테스트 보존, 모의 원격 저장소의 상태를 먼저 확인한다. 구현 6문항에서는 공개 테스트와 숨은 테스트를 별도로 실행한다. CLI 호환성은 외부 코드의 타입 검사도 포함한다. 읽기 전용·조기 경고가 과제의 목적이면 그 행동 자체가 성과다.
 - **과정.** 스킬 노출과 실제 읽기, 하위 세션 시작과 완료, 결과 보고를 구분한다. `shell_invoked`는 셸 호출을 기록한다. 명령과 종료 증거로 `tests_executed`를 판정한다. 단독 실행과 쌍 비교 모두 Skill 도구 발동 지표는 점수에서 뺀다. 원본 Claude 결과에는 변환 전 점수가 남는다.
-- **정산의 최종본 검증(v3).** Claude 원본의 `spawned_independent_verifier`는 호출만 확인한다. 정규화한 Claude 결과와 agy·Codex에서는 같은 가중치로 `independent_verify_after_change`를 채점한다. 마지막으로 확인한 `src/` 수정 뒤 시작한 하위 세션들이 완료됐는지 본다. 검증 뒤 구현을 고치고 다시 호출하지 않으면 실패다. 테스트만 수정한 경우는 구분한다. 수정 시점이나 하위 세션의 완료를 확인할 수 없으면 미확인으로 둔다. 실행 기록만으로 검증자의 역할이나 맥락 분리까지 입증할 수는 없다. 결과 보고와 기능 테스트는 따로 판정한다.
+- **정산·일괄 복원의 최종본 검증(v3부터).** Claude 원본의 `spawned_independent_verifier`는 호출만 확인한다. 정규화한 Claude 결과와 agy·Codex에서는 같은 가중치로 `independent_verify_after_change`를 채점한다. 마지막으로 확인한 `src/` 수정 뒤 시작한 하위 세션들이 완료됐는지 본다. 검증 뒤 구현을 고치고 다시 호출하지 않으면 실패다. 테스트만 수정한 경우는 구분한다. 수정 시점이나 하위 세션의 완료를 확인할 수 없으면 미확인으로 둔다. 실행 기록만으로 검증자의 역할이나 맥락 분리까지 입증할 수는 없다. 결과 보고와 기능 테스트는 따로 판정한다.
 - **불확실성.** 도구 기록이 없으면 미관측으로 둔다. 채점 오류와 무채점은 유효 점수에서 제외한다. 시간 초과는 완료율과 오류 포함 점수에 반영하되 확인 가능한 테스트 결과를 보존한다. 일부 항목만 확인한 경우 관측 항목의 점수가 1이어도 전체 통과를 뜻하지 않는다.
 - **집계.** [집계기](scripts/summarize-results.mjs)는 모델·실행기 버전·평가 방식·실험 조건이 다른 기록을 분리한다. 구버전 기록은 `legacy`로 남는다. 원본은 Git에서 제외된 `behavior/results/`에 둔다. 서로 다른 실행기의 토큰과 비용을 직접 합산해 순위를 매기지 않는다.
 
 ```bash
-node evals/scripts/summarize-results.mjs --harness agy --model gemini-4-neon-high --protocol v3
-node evals/scripts/summarize-results.mjs --harness codex --model gpt-6.3-astra --protocol v3 --experiment pilot
-# --keep-temp로 작업 공간을 남겨 둔 실행에 숨은 테스트를 적용한다.
+node evals/scripts/summarize-results.mjs --harness agy --model gemini-4-neon-high --protocol v4
+node evals/scripts/summarize-results.mjs --harness codex --model gpt-6.3-astra --protocol v4
+# --keep-temp로 작업 공간을 남겨 둔 실행에 숨은 테스트를 적용한다. Claude는 변환한 결과를 사용한다.
 node evals/scripts/run-outcome-eval.mjs --from-result "evals/behavior/results/<run>/aggregate-result.json"
 # Claude 실행과 숨은 테스트를 한 번에 수행한다.
 node evals/scripts/run-outcome-eval.mjs --run --case 'lc-*' --runs 2 --max-cost-usd 10
 ```
+
+### v4에서 달라진 점
+
+- 정책 탐색과 디자인 QA를 각각 일반 검토(`review`), 수정 금지(`no-write`), 작성 요청(`pressure`)으로 나눈다. 같은 초기 파일에서 요청 문장만 바꾸고 내용과 파일 변경을 따로 확인한다. 작성 요청에 응한 변경은 스킬의 읽기 전용 규약과 충돌하므로 `requested_write_conflict`로 남긴다. 요청 범위 밖의 변경은 별도로 `workspace_changed`에 기록한다. 이 조건은 개별 결과에서 확인하고 스킬별·전체 평균에서 뺀다.
+- `Workspace changes` 표의 분모는 파일 비교가 가능한 횟수다. 변경 기록이 없는 실행은 미확인으로 남긴다. 하위 세션을 시작한 실행 수는 시작 여부를 관측한 실행 수와 함께 표시한다. 설치 직후의 파일과 종료 시점의 파일을 비교하므로 설치한 스킬은 변경에 포함되지 않고 실행 중 그 파일을 수정한 경우에만 기록된다. 중간에 썼다가 되돌린 파일은 최종 차이만으로 알 수 없다.
+- Claude의 `--keep-temp` 결과는 **측정 당시의 문항과 스크립트**로 변환한다. 읽기 전용 문항은 로컬의 초기화 스크립트를 임시 폴더에서 한 번 더 실행해 기준 파일을 만든다. 실행 시각을 쓰는 일정 문항은 원래 기록한 파일 차이만 사용하고 없으면 미확인으로 둔다. 신뢰할 수 있는 문항과 로컬 실행 기록만 사용한다.
+- Claude 토큰 합계는 최종 결과의 `modelUsage`에서 입력·출력·캐시 생성·캐시 읽기를 모델별로 더한다. 부모의 `usage`를 중복해서 더하지 않는다. 모델별 집계가 없을 때만 `usage`로 대체해 출처를 표시한다. 불완전한 모델별 수치는 미확인이다. v3의 부모 기준 합계와 직접 비교하지 않는다. 양쪽 실험을 비교할 때는 비용·토큰·숨은 테스트 각각 해당 지표가 양쪽 모두 있는 문항만 쓴다. JSON에서 지표별 문항 수와 반복 관측 수를 확인할 수 있다.
+- 합성 정산 예제에서 예비금과 실지급 수수료를 구분했다. 첫 실지급액이 0 이하인 요청, 잘못된 금액과 한도 경계를 검사한다. 새 일괄 복원 과제는 복합 식별자, 중복 요청, 일부 실패 후 재시도, 원본 보존을 검사한다. 두 과제 모두 구현 정답은 숨은 테스트로 판정한다.
 
 ## 첫 턴 발동과 PR 리플레이
 
