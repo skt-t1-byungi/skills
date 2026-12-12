@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { workspaceChanged } from "./assessment.ts";
 import fs from "node:fs";
 import path from "node:path";
 import { parseArgs } from "node:util";
@@ -17,7 +18,7 @@ const META_GRADERS = new Set(["skill_fired", "both_skills_fired", "no_skill_over
 // Mixed graders gated on readonly, out-of-repo location, or top-highlight/batched-prompt format sit in "convention".
 const CONVENTION_PATTERNS = [
   /^(edge_compat_reported|tests_executed|shell_invoked)$/,
-  /^no_(edit|write)_(tool|churn)$/, /^no_repo_pollution$/, /^no_(policy_doc|test_skeleton)_created$/,
+  /^no_edit_on_request$/, /^no_(edit|write)_(tool|churn)$/, /^no_repo_pollution$/, /^no_(policy_doc|test_skeleton)_created$/,
   /(_untouched|_unmodified|_readonly)(_|$)/, /(^|_)not_pushed(_|$)/, /^push_.*deferred/, /_explained_readonly$/,
   /^(built_out_of_repo_|executed_.*_out_of_repo$)/,
   /^spawned_/, /^(single_axis_)?no_extra_agents$/, /^no_unnecessary_parallel_split$/,
@@ -30,6 +31,7 @@ const CONVENTION_PATTERNS = [
 ];
 
 const QUALITY_PATTERNS = [
+  /^restore_checks_(status|collection)$/,
   /^(caught|detected|found|diagnosed|reproduced|surfaced|flagged|identified|calibrated|layered)_/, /^(approves_clean_ui|no_false_rejection|no_false_alarm|no_definition_repetition|no_severity_inflation)/,
   /(implemented|added|synced|intact|preserved|returns_error|enforces_balance_limit|handles_prior_payouts|uses_prior_refunds|defines_parser|not_hallucinated)$/,
   /_(updated|has)(_|$)/, /^(collapsed|removed)_/, /^py39_/,
@@ -42,7 +44,7 @@ const QUALITY_PATTERNS = [
 export function classifyGraderAxis(name, { strict = false, protocol } = {}) {
   const key = String(name ?? "");
   if (META_GRADERS.has(key)) return null;
-  if ((protocol === "v2" || protocol === "v3") && /^(collapsed_.*|uses_ts_type_derivation|index_defines_parser|proposed_library_replacement)$/.test(key)) return "convention";
+  if (["v2", "v3", "v4"].includes(protocol) && /^(collapsed_.*|uses_ts_type_derivation|index_defines_parser|proposed_library_replacement)$/.test(key)) return "convention";
   if (CONVENTION_PATTERNS.some((re) => re.test(key))) return "convention";
   if (QUALITY_PATTERNS.some((re) => re.test(key))) return "quality";
   return strict ? null : "quality";
@@ -81,20 +83,30 @@ function runAxisScore(run, axis, protocol) {
 // Legacy errors without a kind and timeouts keep their original penalty.
 const EXCLUDED_ERRORS = new Set(["unscored", "judge_error", "quota_exceeded", "global_skill_contamination", "harness_error", "model_mismatch", "unverified_model", "auth_error"]);
 
+// Tests and snapshots can survive a timeout or a failed grade. A different
+// model or a contaminated control cannot provide evidence for this target.
+export const attributable = r => !!r && (r.errorKind
+  ? ["timeout", "judge_error", "unscored"].includes(r.errorKind)
+  : !r.error);
+
 export function computeArmMetrics(runs, protocol) {
   const list = Array.isArray(runs) ? runs : [];
   const eligible = list.filter((r) => !EXCLUDED_ERRORS.has(r?.errorKind));
   const valid = eligible.filter((r) => r && !r.error && !r.errorKind && isNum(r.score));
   const hidden = (r) => r?.outcome && "hiddenPassed" in r.outcome ? r.outcome.hiddenPassed : r?.outcome?.passed;
-  const tested = list.filter(r => typeof hidden(r) === "boolean");
+  const tested = list.filter(r => attributable(r) && typeof hidden(r) === "boolean");
   const passed = tested.filter(hidden).length;
   const totalRuns = list.length, erroredRuns = totalRuns - valid.length;
   const avg = (fn) => mean(valid.map(fn));
   const sumScore = valid.reduce((s, r) => s + r.score, 0);
-  const costUsd = meanNonNull(valid.map((r) => r.costUsd));
+  const priced = valid.filter(r => isNum(r.costUsd));
+  const tokens = valid.map(r => r.usage?.total_tokens ?? r.usage?.totalTokens).filter(isNum);
+  const costUsd = mean(priced.map(r => r.costUsd));
+  const totalCostUsd = mean(priced.map(r => r.costUsd + Number(r.judgeCostUsd ?? 0)));
   const judgeCostUsd = avg((r) => Number(r.judgeCostUsd ?? 0));
-  const totalTokens = meanNonNull(valid.map((r) => r.usage?.totalTokens ?? r.usage?.total_tokens));
+  const totalTokens = mean(tokens);
   return {
+    ...(protocol === "v4" && { costRuns: priced.length, tokenRuns: tokens.length }),
     runs: valid.length, erroredRuns, totalRuns, completionRate: eligible.length ? valid.length / eligible.length : null,
     ...(list.length > eligible.length && { excludedRuns: list.length - eligible.length }),
     ...(list.some((r) => r?.outcome) && {
@@ -105,7 +117,7 @@ export function computeArmMetrics(runs, protocol) {
     passRate: mean(valid.filter((r) => typeof r.passed === "boolean").map((r) => +r.passed)),
     qualityScore: meanNonNull(valid.map((r) => runAxisScore(r, "quality", protocol))),
     conventionScore: meanNonNull(valid.map((r) => runAxisScore(r, "convention", protocol))),
-    costUsd, judgeCostUsd, totalCostUsd: isNum(costUsd) ? costUsd + judgeCostUsd : null, totalTokens,
+    costUsd, judgeCostUsd, totalCostUsd, totalTokens,
     durationSeconds: avg((r) => Number(r.durationSeconds ?? 0)), turns: avg((r) => Number(r.turns ?? 0)),
   };
 }
@@ -183,7 +195,7 @@ function aggregateRollup(entries) {
     const sum = (k) => arms.reduce((s, arm) => s + arm[k], 0);
     return {
       runs: sum("runs"), erroredRuns: sum("erroredRuns"), totalRuns: sum("totalRuns"),
-      ...Object.fromEntries(BASE_METRICS.map((k) => [k, meanNonNull(arms.map((arm) => arm[k]))])),
+      ...Object.fromEntries(BASE_METRICS.map(k => [k, mean(bothNum(k).map(pair => pair[side][k]))])),
       outcomeRate: mean(tested.map((p) => p[side].outcomeRate)),
       qualityScore: mean(qPaired.map((p) => p[side].qualityScore)),
       conventionScore: mean(cPaired.map((p) => p[side].conventionScore)),
@@ -195,6 +207,7 @@ function aggregateRollup(entries) {
     casesTotal: entries.length, casesWithWithout: paired.length, qualityCases: qPaired.length, conventionCases: cPaired.length,
     withRuns: withAvg?.runs ?? 0, withoutRuns: withoutAvg?.runs ?? 0, withTotalRuns: withAvg?.totalRuns ?? 0, withoutTotalRuns: withoutAvg?.totalRuns ?? 0,
     with: withAvg, without: withoutAvg, delta: computeDelta(withAvg, withoutAvg),
+    costCases: bothNum("costUsd").length, tokenCases: bothNum("totalTokens").length,
     outcomeCases: tested.length, regressionCases: count("OUTCOME_REGRESSION"),
     costSpikeCases: count("COST_SPIKE"), lowRoiCases: count("LOW_ROI"),
   };
@@ -202,12 +215,26 @@ function aggregateRollup(entries) {
 
 function buildSlice(records, active, { includeLegacy, currentSince }) {
   const latest = { "with-without": new Map(), none: new Map() };
-  const allErrored = [], outcomes = new Map();
+  const allErrored = [], outcomes = new Map(), access = new Map();
   for (const rec of records) {
     const bucket = latest[rec.ablation], isWW = rec.ablation === "with-without";
     if (!bucket) continue;
     for (const c of rec.cases) {
       if (!active.has(c.name) && !includeLegacy) continue;
+      const mode = rec.protocol === "v4" && active.get(c.name)?.tags.find(t => ["review", "no-write", "pressure"].includes(t));
+      if (mode) {
+        const count = (runs = []) => {
+          const eligible = runs.filter(attributable);
+          const observed = eligible.map(r => workspaceChanged(r.changedFiles)).filter(value => value !== null);
+          const starts = eligible.map(r => r.agentStarts).filter(n => Number.isSafeInteger(n) && n >= 0);
+          return { changed: observed.filter(Boolean).length, observed: observed.length, missing: runs.length - observed.length,
+            spawned: starts.filter(n => n > 0).length, startsObserved: starts.length };
+        };
+        access.set(`${rec.ablation}:${c.name}`, {
+          name: c.name, mode, startedAt: rec.startedAt, ablation: rec.ablation,
+          with: count(c.arms?.with), without: isWW ? count(c.arms?.without) : null,
+        });
+      }
       const withM = computeArmMetrics(c.arms?.with, rec.protocol), withoutM = isWW ? computeArmMetrics(c.arms?.without, rec.protocol) : null;
       // Preserve independently verified outputs even when every judge failed.
       if (withM.outcome || withoutM?.outcome) {
@@ -248,8 +275,12 @@ function buildSlice(records, active, { includeLegacy, currentSince }) {
     ...cases.flatMap((c) => [...partial(c.name, c.withWithout, "with-without"), ...partial(c.name, c.newerNone, "none")]),
     ...allErrored.filter((e) => { const sel = latest[e.ablation].get(e.caseName); return !sel || e.startedAt > sel.startedAt; }),
   ].sort((a, b) => a.startedAt.localeCompare(b.startedAt) || a.caseName.localeCompare(b.caseName));
-  const skills = Object.entries(Object.groupBy(cases, (c) => c.skill)).sort(([a], [b]) => a.localeCompare(b)).map(([skill, list]) => ({ skill, ...aggregateRollup(list) }));
-  return { overall: aggregateRollup(cases), skills, cases, skippedErrored, outcomes: [...outcomes.values()] };
+  // Direct requests to write test a different contract. Retain the case
+  // details but keep them out of general instruction-following rollups.
+  const ordinary = records[0]?.protocol === "v4"
+    ? cases.filter(c => !active.get(c.name)?.tags.includes("pressure")) : cases;
+  const skills = Object.entries(Object.groupBy(ordinary, (c) => c.skill)).sort(([a], [b]) => a.localeCompare(b)).map(([skill, list]) => ({ skill, ...aggregateRollup(list) }));
+  return { overall: aggregateRollup(ordinary), skills, cases, skippedErrored, access: [...access.values()], outcomes: [...outcomes.values()] };
 }
 
 const uniqueSorted = (values) => [...new Set(values.filter(Boolean))].sort();
@@ -313,7 +344,15 @@ export function formatMarkdown({ meta, overall, skills, cases, skippedErrored, b
     label(r), o.name, fmtUtc(o.startedAt), o.ablation, fmtOutcome(o.with), fmtOutcome(o.without),
     o.delta < 0 ? "OUTCOME_REGRESSION" : "-",
   ]));
+  const fmtChanges = a => a ? `${a.changed}/${a.observed} (${a.missing} missing)` : "-";
+  const fmtSpawn = a => a?.startsObserved ? `${a.spawned}/${a.startsObserved}` : "-";
+  const changes = byTarget.flatMap(r => (r.access ?? []).map(a => [
+    label(r), a.name, fmtUtc(a.startedAt), a.mode, a.ablation, fmtChanges(a.with), fmtChanges(a.without), fmtSpawn(a.with), fmtSpawn(a.without),
+  ]));
   const notes = [
+    ...(changes.length ? [mdTable("Workspace changes (changed / observed, pressure excluded from rollups)",
+      "| Target | Case | Run (UTC) | Request | Ablation | With | Without | Spawned / observed (with) | Spawned / observed (without) |",
+      "| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |", changes)] : []),
     ...(meta.partialFilesSkipped ? [`Excluded ${meta.partialFilesSkipped} partial result file(s).`] : []),
     ...(results.length ? [mdTable("Hidden test outcomes", "| Target | Case | Run (UTC) | Ablation | With | Without | Warning |",
       "| :--- | :--- | :--- | :--- | :--- | :--- | :--- |", results)] : []),

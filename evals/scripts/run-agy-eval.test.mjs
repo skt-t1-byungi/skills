@@ -77,6 +77,35 @@ describe("run-agy-eval", () => {
     assert.deepEqual(scoped.rawTools, { write_file: 1, edit_file: 3 });
   });
 
+  it("counts edits by physical location when a link precedes ..", { skip: process.platform === "win32" }, t => {
+    const root = makeTempDir(t);
+    const cwd = path.join(root, "inside"), other = path.join(root, "outside");
+    for (const dir of [cwd, other]) {
+      fs.mkdirSync(path.join(dir, "child"), { recursive: true });
+      fs.writeFileSync(path.join(dir, "file"), dir);
+    }
+    fs.symlinkSync(path.join(other, "child"), path.join(cwd, "out"));
+    fs.symlinkSync(path.join(cwd, "child"), path.join(other, "in"));
+    for (const [location, expected] of [["out/..", other], [other + "/in/..", cwd]]) {
+      const file = location + "/file";
+      assert.equal(fs.readFileSync(path.isAbsolute(file) ? file : cwd + "/" + file, "utf8"), expected);
+      for (const Path of [file, location + "/new/file"]) {
+        const event = { event: "step_update", step_update: { step_type: "tool", state: "DONE",
+          tool_name: "edit_file", tool_info: { parameters: { Path } } } };
+        const result = parseAgyStream(JSON.stringify(event), { cwd });
+        assert.equal(result.toolCounts.Edit ?? 0, Number(expected === cwd), Path);
+        assert.equal(result.rawTools.edit_file, 1);
+      }
+    }
+  });
+
+  it("sees a newly created link without reading its target", { skip: process.platform === "win32" }, t => {
+    const root = makeTempDir(t);
+    const before = snapshotWorkspace(root);
+    fs.symlinkSync("missing", path.join(root, "note"));
+    assert.deepEqual(diffWorkspace(before, snapshotWorkspace(root)).added, ["note"]);
+  });
+
   it("detects global skill conflicts under .agents/skills and .gemini/config/skills only", (t) => {
     const fakeHome = makeTempDir(t, "agy-conflicts-");
     fs.mkdirSync(path.join(fakeHome, ".agents/skills/lean-code"), { recursive: true });
@@ -107,7 +136,15 @@ describe("run-agy-eval", () => {
       return cwd;
     }
     const rules = (cwd) => fs.readFileSync(path.join(cwd, "AGENTS.md"), "utf8");
-    assert.ok(fs.existsSync(path.join(stage("with"), ".agents/skills/demo-skill/SKILL.md")));
+    const workspace = stage("with");
+    const before = snapshotWorkspace(workspace);
+    const skill = ".agents/skills/demo-skill/SKILL.md";
+    assert.ok(fs.existsSync(path.join(workspace, skill)));
+    fs.appendFileSync(path.join(workspace, skill), "changed");
+    fs.writeFileSync(path.join(workspace, ".agents/note.md"), "draft");
+    assert.deepEqual(diffWorkspace(before, snapshotWorkspace(workspace)), {
+      modified: [skill], added: [".agents/note.md"], deleted: [],
+    });
     assert.equal(rules(stage("with", ruleFile)), "- Surface critical facts first.\n");
     fs.writeFileSync(path.join(caseDir, "scaffold.sh"), "echo '# Existing' > AGENTS.md\n");
     assert.equal(rules(stage("with", ruleFile)), "# Existing\n\n- Surface critical facts first.\n");

@@ -29,7 +29,6 @@ const GLOBAL_SKILL_ROOTS = [".agents/skills", ".gemini/config/skills", ".claude/
 const PATH_KEYS = ["Path", "path", "AbsolutePath", "TargetFile", "file_path"];
 const SKILL_MD_RE = /(?:^|[/\\])SKILL\.md$/i;
 const QUOTA_ERROR_RE = /individual quota reached|ai credits balance is too low|quota exceeded/i;
-const STAGED_EXCLUDES = new Set([".git", ".agents"]);
 
 const readText = (p) => fs.readFileSync(p, "utf8");
 const round = (n, d = 6) => Math.round(n * 10 ** d) / 10 ** d;
@@ -40,17 +39,18 @@ export const sliceFirstScreen = (text, maxChars = FIRST_SCREEN_CHARS) => {
 };
 
 const normPath = (p, base) => {
-  let cur = base ? path.resolve(base, p) : path.resolve(p);
+  // On POSIX the filesystem follows each link before interpreting "..".
+  let cur = path.isAbsolute(p) ? p : (base ?? process.cwd()) + path.sep + p;
   const tail = [];
   while (!fs.existsSync(cur) && cur !== path.dirname(cur)) { tail.unshift(path.basename(cur)); cur = path.dirname(cur); }
-  try { cur = fs.realpathSync(cur); } catch {}
+  try { cur = fs.realpathSync.native(cur); } catch { cur = path.resolve(cur); }
   return path.join(cur, ...tail);
 };
 
 export function parseAgyStream(ndjson, { exitCode = 0, stderr = "", durationSeconds = 0, homeDir = os.homedir(), cwd = null, model = null } = {}) {
   const toolCounts = {}, rawTools = {}, globalSkillReads = [], subagentSteps = new Set();
   const globalPrefixes = homeDir ? GLOBAL_SKILL_ROOTS.map((r) => `${path.resolve(homeDir, r)}${path.sep}`) : [];
-  const cwdPrefix = cwd ? `${normPath(cwd)}${path.sep}` : null;
+  const cwdPrefix = cwd ? path.join(normPath(cwd), path.sep) : null;
   const inc = (obj, k, n = 1) => { obj[k] = (obj[k] ?? 0) + n; };
   let result = null, actualModel = null, truncated = false;
 
@@ -91,8 +91,9 @@ export function parseAgyStream(ndjson, { exitCode = 0, stderr = "", durationSeco
     (result.usage?.total_tokens ?? result.usage?.totalTokens) < 0;
   const rawError = result?.error || (status === "ERROR" || exitCode !== 0 ? trimmedErr || `agy status=${status} exit=${exitCode}` : "");
   const isQuotaError = QUOTA_ERROR_RE.test(`${rawError}\n${trimmedErr}`);
-  const errorKind = isQuotaError ? "quota_exceeded" : /print timeout/i.test(rawError) ? "timeout"
+  const errorKind = isQuotaError ? "quota_exceeded"
     : model && actualModel && actualModel !== model ? "model_mismatch"
+    : /print timeout/i.test(rawError) ? (model && !actualModel ? "unverified_model" : "timeout")
     : status === "ERROR" ? "agent_error" : rawError || missing || status !== "SUCCESS" ? "harness_error"
     : model && !actualModel ? "unverified_model" : null;
   return {
@@ -116,10 +117,13 @@ export const findGlobalSkillConflicts = (skillNames, homeDir = os.homedir()) =>
 export function snapshotWorkspace(rootDir) {
   const files = new Map();
   for (const ent of fs.readdirSync(rootDir, { recursive: true, withFileTypes: true })) {
-    if (!ent.isFile()) continue;
+    if (!ent.isFile() && !ent.isSymbolicLink()) continue;
     const full = path.join(ent.parentPath, ent.name);
     const rel = path.relative(rootDir, full);
-    if (!STAGED_EXCLUDES.has(rel.split(path.sep)[0])) files.set(rel, crypto.hash("sha256", fs.readFileSync(full)));
+    if (rel.split(path.sep)[0] === ".git") continue;
+    // Installed skills are part of the initial snapshot. Only subsequent
+    // changes count. Record links themselves without following their targets.
+    files.set(rel, ent.isSymbolicLink() ? "link:" + fs.readlinkSync(full) : crypto.hash("sha256", fs.readFileSync(full)));
   }
   return files;
 }
@@ -206,8 +210,12 @@ export function evaluateDeterministicGrader(grader, ctx) {
 
 async function evaluateLlmGrader(grader, { caseName, response, changedFiles, cwd, judgeModel }) {
   const focus = grader.focus ?? "last_message";
+  const preview = (rel) => {
+    const file = path.join(cwd, rel);
+    return `--- ${rel} ---\n${fs.lstatSync(file).isFile() ? readText(file).slice(0, 1500) : "(link)"}`;
+  };
   const subject = focus === "files"
-    ? `Changed files: ${JSON.stringify(changedFiles)}\n${[...changedFiles.added, ...changedFiles.modified].slice(0, 8).map((r) => `--- ${r} ---\n${readText(path.join(cwd, r)).slice(0, 1500)}`).join("\n") || "(no added or modified files)"}`
+    ? `Changed files: ${JSON.stringify(changedFiles)}\n${[...changedFiles.added, ...changedFiles.modified].slice(0, 8).map(preview).join("\n") || "(no added or modified files)"}`
     : focus === "first_screen"
       ? `First screen (rendered, ${FIRST_SCREEN_CHARS} chars):\n${sliceFirstScreen(response)}`
       : `Final response:\n${stripMarkdownLinks(response)}`;
@@ -287,11 +295,11 @@ export async function runSuite(opts) {
       const changedFiles = staged.before && diffWorkspace(staged.before, snapshotWorkspace(staged.cwd));
       const globalSkillNames = execRes.globalSkillReads.map((p) => sanitizeText(path.basename(path.dirname(p))));
       const contaminated = arm === "without" ? globalSkillNames.filter((s) => targetSkills.has(s)) : [];
-      let error = execRes.error ?? (contaminated.length && !opts.allowGlobalSkills ? `without arm read global skill(s): ${contaminated.join(", ")}` : null);
-
-      const outcome = !error || execRes.errorKind === "timeout" ? measureOutcome(staged.cwd, oracles.get(c.name)) : null;
+      const invalidControl = contaminated.length > 0 && !opts.allowGlobalSkills;
+      let error = invalidControl ? `without arm read global skill(s): ${contaminated.join(", ")}` : execRes.error ?? null;
+      let errorKind = invalidControl ? "global_skill_contamination" : execRes.errorKind ?? null;
+      const outcome = !error || errorKind === "timeout" ? measureOutcome(staged.cwd, oracles.get(c.name)) : null;
       let score = null, passed = null, graders = [], judgeCostUsd = 0, violations = [], judgeCalls = 0;
-      let errorKind = execRes.errorKind ?? (error ? "global_skill_contamination" : null);
       if (!error) {
         const raw = [];
         for (const g of c.parsed.graders) {

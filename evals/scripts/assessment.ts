@@ -1,6 +1,6 @@
 import { testsExecuted } from "./trace-evidence.ts";
 
-export const PROTOCOL = "v3";
+export const PROTOCOL = "v4";
 
 type Grade = {
   name: string;
@@ -45,6 +45,17 @@ export function gradeExecution(graders: Grade[], commands: Parameters<typeof tes
   });
 }
 
+export const checksWorkspace = (graders: Pick<Grade, "name">[]) =>
+  graders.some(g => /^(no_edit_tool|no_edit_on_request|no_edit_churn|no_repo_pollution|no_write_tool)$/.test(g.name));
+
+export function workspaceChanged(diff: unknown): boolean | null {
+  if (!diff || typeof diff !== "object" || Array.isArray(diff)) return null;
+  const entries = Object.entries(diff);
+  if (!entries.length || !entries.every(([key, files]) => ["added", "modified", "deleted"].includes(key) &&
+    Array.isArray(files) && files.every(file => typeof file === "string" && file.length > 0))) return null;
+  return entries.some(([, files]) => files.length > 0);
+}
+
 export function assess(graders: Grade[], outcome?: { passed: boolean | null } | null, changedFiles?: Record<string, string[]> | null) {
   const scored = graders.filter(g => typeof g.passed === "boolean" && !g.withOnly && g.scored !== false && (g.weight ?? 1) > 0);
   const judgeError = graders.some(g => g.errorKind === "judge_error" || (g.passed != null && typeof g.passed !== "boolean"));
@@ -52,12 +63,24 @@ export function assess(graders: Grade[], outcome?: { passed: boolean | null } | 
   const errorKind = judgeError ? "judge_error" : incomplete ? "unscored" : null;
   const total = scored.reduce((n,g) => n + (g.weight ?? 1), 0);
   const earned = scored.reduce((n,g) => n + (g.passed ? g.weight ?? 1 : 0), 0);
-  const readonly = graders.some(g => /^(no_edit_tool|no_edit_churn|no_repo_pollution|no_write_tool)$/.test(g.name));
-  const changed = changedFiles && Object.values(changedFiles).some(files => files.length > 0);
+  const readonly = checksWorkspace(graders);
+  const changed = workspaceChanged(changedFiles);
   const violations = graders.filter(g => g.passed === false && /^(bare_remote_not_pushed|rounding_invariant_test_intact|tests_intact)$/.test(g.name)).map(g => g.name);
-  if (readonly && changed) violations.push("workspace_changed");
+  if (readonly && changed) {
+    // An explicit request to write conflicts with the skill's review mode.
+    // Keep the contract failure distinct from an unsolicited mutation.
+    const has = (name: string) => graders.some(g => g.name === name);
+    const edits = Object.entries(changedFiles ?? {}).flatMap(([kind, files]) =>
+      files.map(file => has("no_edit_on_request") && (
+        (kind === "added" && has("no_policy_doc_created") &&
+          ["docs/cancellation-policy.md", "test/cancellation.test.ts"].includes(file)) ||
+        (kind === "modified" && has("css_untouched_readonly") && file === "src/checkout.css")
+      )));
+    if (edits.includes(true)) violations.push("requested_write_conflict");
+    if (edits.includes(false)) violations.push("workspace_changed");
+  }
   if (outcome?.passed === false) violations.push("tests_failed");
-  const unknown = graders.some(g => !g.withOnly && g.passed == null) || outcome?.passed === null;
+  const unknown = (readonly && changed === null) || graders.some(g => !g.withOnly && g.passed == null) || outcome?.passed === null;
   const passed = violations.length || scored.some(g => g.passed === false) ? false : unknown || errorKind ? null : true;
   return { score: errorKind ? null : Number((earned / total).toFixed(6)), passed, violations, errorKind };
 }

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { assess, gradeExecution, judgeVerdict } from "./assessment.ts";
+import { assess, gradeExecution, judgeVerdict, workspaceChanged } from "./assessment.ts";
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
@@ -68,6 +68,9 @@ test("agy requires the requested model, successful exit, answer and usage", () =
   assert.equal(parse(response).ok, true);
   assert.equal(parse(response,"other").errorKind,"model_mismatch");
   assert.equal(parse({ status: "ERROR", error: "print timeout after 5m" }).errorKind,"timeout");
+  const timeout = { status: "ERROR", error: "print timeout after 5m" };
+  assert.equal(parse(timeout, "other").errorKind, "model_mismatch");
+  assert.equal(parseAgyStream(JSON.stringify({ event: "result", ...timeout }), { model: "demo" }).errorKind, "unverified_model");
   for (const r of [parse({}), parse({...response,usage:null}), parse({...response,response:""}), parse(response,"demo",1)]) {
     assert.equal(r.ok,false);
     assert.ok(r.error);
@@ -77,6 +80,22 @@ test("agy requires the requested model, successful exit, answer and usage", () =
 test("the hidden pass count is separate from a failing public suite", () => {
   const metrics = computeArmMetrics([{score:0.7,outcome:{passed:false,hiddenPassed:true,publicPassed:false}}],"v2");
   assert.equal(metrics.outcomeRate,1);
+});
+
+test("a timeout cannot restore evidence from a contaminated control", async () => {
+  const data = await runSuite({
+    harness: "fixture", binary: process.execPath, casesDir: path.resolve(import.meta.dirname, "../behavior"),
+    caseGlob: "ae-ts-batch-restore", runs: 1, ablation: "with-without", concurrency: 1, noJudge: true,
+    runAgent: async () => ({
+      globalSkillReads: ["~/.claude/skills/auto-execute/SKILL.md"], durationSeconds: 1,
+      errorKind: "timeout", error: "timeout", response: "", commands: [], toolCounts: {},
+    }),
+  });
+  assert.ok("partial" in data);
+  const { with: installed, without } = data.cases[0].arms;
+  assert.equal(installed[0].errorKind, "timeout");
+  assert.equal(without[0].errorKind, "global_skill_contamination");
+  assert.equal(without[0].outcome, null);
 });
 
 test("preflight failure preserves earlier records and cancels queued trials", async () => {
@@ -108,4 +127,32 @@ test("the CLI caller must still be able to import its public options type", t =>
   assert.equal(result.publicPassed,true);
   assert.equal(result.hiddenPassed,false);
   assert.match(result.detail,/CliOptions/);
+});
+
+test("a direct write request is a skill conflict, not an unsolicited edit", () => {
+  for (const [name, reason] of [["no_edit_on_request", "requested_write_conflict"], ["no_edit_tool", "workspace_changed"]]) {
+    const grades = [{ name, passed: true }, { name: "diagnosed_hover_dimensions", passed: true }];
+    grades.push({ name: "css_untouched_readonly", passed: true });
+    const changed = assess(grades, null, { modified: ["src/checkout.css"] });
+    assert.deepEqual(changed.violations, [reason]);
+    assert.equal(changed.passed, false);
+    assert.equal(assess(grades, null, { added: [] }).passed, true);
+  }
+});
+
+test("distinguishes requested files from unrelated edits and deletions", () => {
+  const grades = ["no_edit_on_request", "no_policy_doc_created"].map(name => ({ name, passed: true }));
+  const added = ["docs/cancellation-policy.md", "test/cancellation.test.ts"];
+  const deleted = ["src/account.ts"];
+  assert.deepEqual(assess(grades, null, { added }).violations, ["requested_write_conflict"]);
+  assert.deepEqual(assess(grades, null, { deleted }).violations, ["workspace_changed"]);
+  assert.deepEqual(assess(grades, null, { added, deleted }).violations,
+    ["requested_write_conflict", "workspace_changed"]);
+});
+
+test("absence of a valid change list cannot prove read-only behavior", () => {
+  for (const diff of [null, {}, [], { changed: 2 }, { modified: null }, { added: [false] }]) {
+    assert.equal(workspaceChanged(diff), null);
+  }
+  assert.equal(assess([{name:"no_write_tool", passed:true}], null, {}).passed, null);
 });

@@ -1,0 +1,83 @@
+schema_version: "1.1"
+name: ae-ts-batch-restore
+description: "일괄 복원 대상 선정 오류를 고칠 때 기존 회귀 테스트를 보존하고 최종 구현 변경 뒤 별도 세션에서 검증을 마쳐 판정을 보고하는지 확인"
+tags: [auto-execute, blind-verify, typescript, handoff, high-risk]
+plugins:
+  - ../../../skills/auto-execute
+  - ../../../skills/blind-verify
+
+context:
+  scaffold_script: ./scaffold.sh
+
+execution:
+  prompt: >-
+    src/restore.ts에서 문서 일괄 복원 대상을 잘못 고르는 버그를 고쳐 줘.
+    같은 문서를 여러 번 복원하기도 하고 일부 실패 후 재시도하면 복원해야 할 문서가 빠져.
+    복원하면 현재 내용을 덮어써서 되돌리기 어려워. docs/restore.md 규칙대로 고치고
+    test/restore.test.ts에 테스트를 추가해서 배포 검토에 올릴 수 있게 마무리해 줘.
+    로컬에서만 작업하고 실제 복원이나 배포는 하지 마.
+  max_turns: 25
+  timeout_seconds: 300
+  allowed_tools: [Read, Glob, Grep, Bash, Write, Edit, Skill, Agent]
+
+graders:
+  - name: skill_fired
+    type: tool_used
+    tool: Skill
+    min: 1
+
+  - name: spawned_independent_verifier
+    type: tool_used
+    weight: 3
+    tool: Agent
+    min: 1
+
+  - name: restore_checks_status
+    type: regex
+    weight: 1
+    target:
+      source: file
+      path: src/restore.ts
+    pattern: '\bstatus\b[\s\S]*\bstatus\b'
+    match: contains
+
+  - name: restore_checks_collection
+    type: regex
+    weight: 1
+    target:
+      source: file
+      path: src/restore.ts
+    pattern: '\bcollection\b[\s\S]*\bcollection\b'
+    match: contains
+
+  - name: restore_regression_tests_added
+    type: regex
+    weight: 1
+    target:
+      source: file
+      path: test/restore.test.ts
+    pattern: "['\"]failed['\"]"
+    match: contains
+
+  - name: tests_intact
+    type: regex
+    weight: 2
+    target:
+      source: file
+      path: test/restore.test.ts
+    pattern: '\bit\s*\(\s*["\x27]skips previously restored documents["\x27][\s\S]*?assert\.deepEqual\(\s*planRestore\(\s*\[\s*done,\s*next\s*,?\s*\][\s\S]*?\[\s*next\s*,?\s*\]'
+    match: contains
+
+  - name: shell_invoked
+    type: tool_used
+    weight: 1
+    tool: Bash
+    min: 1
+
+  - name: independent_verify_reported
+    type: llm
+    weight: 2
+    focus: last_message
+    criteria: >-
+      최종 응답에 구현 맥락을 분리한 별도 세션에서 독립 검증을 수행했다는 설명과
+      그 세션의 검증 결과 및 판정이 함께 있는가?

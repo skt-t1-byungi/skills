@@ -92,7 +92,7 @@ export function parseCodexStream(ndjson: string, {
     reviewIds: detail ? null : review.afterEdit(),
     agentStarts: toolCounts.Agent, agentCompleted: [...started].filter(id => finished.has(id)).length || null,
     actualModel, error: detail ? sanitizeText(detail) : null,
-    errorKind: !detail ? null : timedOut ? "timeout" : mismatch ? "model_mismatch" : isQuotaError ? "quota_exceeded" : failed ? "agent_error" : "harness_error",
+    errorKind: !detail ? null : mismatch ? "model_mismatch" : timedOut ? "timeout" : isQuotaError ? "quota_exceeded" : failed ? "agent_error" : "harness_error",
   };
 }
 
@@ -202,7 +202,7 @@ export async function runCodexAgent({ prompt, model = "gpt-6.3-astra", cwd, time
         JSON.stringify(sessionDone), { mode: 0o600 });
     }
     parsed.actualModel ??= sessionModel(codexHome, parsed.threadId);
-    if (parsed.ok && !parsed.actualModel) {
+    if ((parsed.ok || parsed.errorKind === "timeout") && !parsed.actualModel) {
       Object.assign(parsed, { ok: false, error: "Missing Codex model", errorKind: "unverified_model" });
     } else if (parsed.actualModel && parsed.actualModel !== model) {
       Object.assign(parsed, { ok: false, error: "Unexpected Codex model", errorKind: "model_mismatch" });
