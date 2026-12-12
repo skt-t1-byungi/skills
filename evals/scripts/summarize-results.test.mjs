@@ -385,6 +385,39 @@ describe("versioned experiments", () => {
     assert.match(formatMarkdown(summary), /pressure .*1\/1 \(1 missing\).*0\/1/);
   });
 
+  it("keeps elapsed time and deliverables distinct from review evidence on every attempt", t => {
+    const { dirA, casesDir } = makeTempFixture(t);
+    const work = { durationSeconds: 20, score: 1, agentStarts: 2, costUsd: 0.1, usage: { total_tokens: 100 },
+      outcome: { publicPassed: true, hiddenPassed: true },
+      graders: [mkGrader("tests_executed", true), mkGrader("independent_verify_after_change", false)] };
+    const timedOut = { durationSeconds: 100, errorKind: "timeout", outcome: work.outcome,
+      graders: [mkGrader("tests_executed", false), mkGrader("independent_verify_after_change", false)],
+      commands: [{ command: "npm test", exitCode: 0 }], costUsd: 5.5, usage: { totalTokens: 5000 } };
+    const other = { ...work, errorKind: "model_mismatch", durationSeconds: 300 };
+    const missing = { score: 0.5, outcome: { hiddenPassed: true }, agentStarts: null };
+    const failed = { ...missing, outcome: { publicPassed: false, hiddenPassed: true }, agentStarts: 0 };
+    const save = (date, arms) => writeAggregate(dirA, date, "with-without",
+      [{ name: "ae-sample", arms }], { protocol: "v5" });
+    save("2026-12-12T12:01:00Z", { with: [work, timedOut, other], without: [failed, missing] });
+    const error = { errorKind: "agent_error", durationSeconds: 10, costUsd: 0.5 };
+    save("2026-12-12T12:02:00Z", { with: [timedOut, error, { ...error, actualModel: "claude-opus-5-5" }] });
+    const result = summarizeResults({ resultsDirs: [dirA], casesDir });
+    const [a, b, c] = result.byTarget[0].workflows;
+    assert.deepEqual([a.attempts, a.excluded, a.timeouts, a.elapsedSeconds, a.timedRuns], [3, 1, 1, 60, 2]);
+    assert.deepEqual(a.suites, { yes: 2, observed: 2 });
+    assert.deepEqual(a.review, { yes: 0, observed: 1 });
+    assert.deepEqual(a.tests, { yes: 2, observed: 2 });
+    assert.deepEqual([a.totalTokens, a.tokenRuns, a.costUsd, a.costRuns], [2550, 2, 2.8, 2]);
+    assert.deepEqual([b.totalTokens, b.tokenRuns, b.costUsd, b.costRuns], [null, 0, null, 0]);
+    assert.deepEqual(a.multipleStarts, { yes: 1, observed: 1 });
+    assert.deepEqual(b.suites, { yes: 0, observed: 1 });
+    assert.deepEqual(b.multipleStarts, { yes: 0, observed: 1 });
+    assert.equal(b.elapsedSeconds, null);
+    assert.deepEqual([c.timeouts, c.excluded, c.timedRuns, c.elapsedSeconds, c.costUsd], [1, 1, 2, 55, 3]);
+    assert.equal(c.review.observed, 0);
+    assert.match(formatMarkdown(result), /Auto-execute attempts/);
+  });
+
   it("adds judge and agent costs for the same runs", () => {
     const m = computeArmMetrics([{ score: 1, costUsd: 1, judgeCostUsd: 1 },
       { score: 1, costUsd: null, judgeCostUsd: 9 }], "v4");
@@ -413,7 +446,7 @@ describe("versioned experiments", () => {
     for (const name of ["collapsed_into_index_ts", "uses_ts_type_derivation", "index_defines_parser", "proposed_library_replacement"]) {
       const runs = [{ score: 1, graders: [mkGrader(name, true)] }];
       assert.equal(computeArmMetrics(runs).qualityScore, 1);
-      for (const protocol of ["v2", "v3", "v4"]) {
+      for (const protocol of ["v2", "v3", "v4", "v5"]) {
         assert.equal(computeArmMetrics(runs, protocol).conventionScore, 1);
         assert.equal(computeArmMetrics(runs, protocol).qualityScore, null);
       }

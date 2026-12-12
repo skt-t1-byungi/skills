@@ -156,6 +156,13 @@ it("Codex requires matching completions from workers launched after the final so
   assert.deepEqual(review(spawn, after), []);
   const started = { type: "item.started", item: { id: "spawn", type: "collab_tool_call", tool: "spawn_agent" } };
   assert.deepEqual(review(started, after, spawn), []);
+  const exportFile = completed("export", "command_execution", {
+    command: "node src/export.ts > result.json", exit_code: 0,
+  });
+  assert.deepEqual(review(exportFile, spawn), ["a", "b"]);
+  assert.equal(review(started, exportFile, spawn), null);
+  assert.equal(review(spawn, exportFile), null);
+  assert.deepEqual(review(spawn, exportFile, after), []);
   const ids = review(spawn, edit("t", "test/order.test.ts"));
   assert.equal(reviewCompleted(ids, new Set(["a", "unrelated"])), null);
   assert.equal(reviewCompleted(ids, new Set(["a", "b"])), true);

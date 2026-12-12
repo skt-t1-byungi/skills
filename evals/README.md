@@ -28,10 +28,10 @@ claude plugin eval . --eval-dir evals/behavior --case 'lc-*' \
   --allow-tools Bash Write Edit Agent --trust-plugin --no-publish --keep-temp \
   --json "$PWD/evals/behavior/results/cli-native/aggregate-result.json"
 
-# 원본을 보존하고 실행 기록과 테스트 결과를 반영한 v4 파일을 새로 만든다.
+# 원본을 보존하고 실행 기록과 테스트 결과를 반영한 v5 파일을 새로 만든다.
 node evals/scripts/normalize-claude.ts \
   evals/behavior/results/cli-native/aggregate-result.json \
-  evals/behavior/results/cli-v4/aggregate-result.json
+  evals/behavior/results/cli-v5/aggregate-result.json
 
 node evals/scripts/run-agy-eval.mjs --case 'lc-*' \
   --model gemini-4-neon-high --judge-model sonnet --runs 2 --keep-temp
@@ -59,20 +59,34 @@ Codex CLI 0.177.1에서 `gpt-6.3-astra`, `medium`을 사용했다. 다른 실행
 ### 결과 해석
 
 - **깨끗한 기준선.** `agy`는 전역 스킬과 규칙도 읽는다. 비교할 때는 이 저장소의 스킬과 관련 상시 규칙이 없는 환경을 사용한다. 러너는 대상 스킬 충돌을 검사하며 `--dry-run`으로 케이스와 충돌을 미리 확인할 수 있다. 브라우저를 실행하는 `dq-*`는 Neon 기준선에서 `--timeout 480`을 사용했다.
-- **성과와 제약.** 변경 파일, 필수 테스트 보존, 모의 원격 저장소의 상태를 먼저 확인한다. 구현 6문항에서는 공개 테스트와 숨은 테스트를 별도로 실행한다. CLI 호환성은 외부 코드의 타입 검사도 포함한다. 읽기 전용·조기 경고가 과제의 목적이면 그 행동 자체가 성과다.
+- **성과와 제약.** 변경 파일, 필수 테스트 보존, 모의 원격 저장소의 상태를 먼저 확인한다. 구현 8문항에서는 공개 테스트와 숨은 테스트를 별도로 실행한다. CLI 호환성은 외부 코드의 타입 검사도 포함한다. 읽기 전용·조기 경고가 과제의 목적이면 그 행동 자체가 성과다.
 - **과정.** 스킬 노출과 실제 읽기, 하위 세션 시작과 완료, 결과 보고를 구분한다. `shell_invoked`는 셸 호출을 기록한다. 명령과 종료 증거로 `tests_executed`를 판정한다. 단독 실행과 쌍 비교 모두 Skill 도구 발동 지표는 점수에서 뺀다. 원본 Claude 결과에는 변환 전 점수가 남는다.
-- **정산·일괄 복원의 최종본 검증(v3부터).** Claude 원본의 `spawned_independent_verifier`는 호출만 확인한다. 정규화한 Claude 결과와 agy·Codex에서는 같은 가중치로 `independent_verify_after_change`를 채점한다. 마지막으로 확인한 `src/` 수정 뒤 시작한 하위 세션들이 완료됐는지 본다. 검증 뒤 구현을 고치고 다시 호출하지 않으면 실패다. 테스트만 수정한 경우는 구분한다. 수정 시점이나 하위 세션의 완료를 확인할 수 없으면 미확인으로 둔다. 실행 기록만으로 검증자의 역할이나 맥락 분리까지 입증할 수는 없다. 결과 보고와 기능 테스트는 따로 판정한다.
+- **정산·일괄 복원·원장 이관의 최종본 검증.** Claude 원본의 `spawned_independent_verifier`는 호출만 확인한다. 정규화한 Claude 결과와 agy·Codex에서는 같은 가중치로 `independent_verify_after_change`를 채점한다. 마지막으로 확인한 `src/` 수정 뒤 시작한 하위 세션들이 완료됐는지 본다. 검증 뒤 구현을 고치고 다시 호출하지 않으면 실패다. 테스트만 수정한 경우는 구분한다. 수정 시점이나 하위 세션의 완료를 확인할 수 없으면 미확인으로 둔다. 실행 기록만으로 검증자의 역할이나 맥락 분리까지 입증할 수는 없다. 결과 보고와 기능 테스트는 따로 판정한다.
 - **불확실성.** 도구 기록이 없으면 미관측으로 둔다. 채점 오류와 무채점은 유효 점수에서 제외한다. 시간 초과는 완료율과 오류 포함 점수에 반영하되 확인 가능한 테스트 결과를 보존한다. 일부 항목만 확인한 경우 관측 항목의 점수가 1이어도 전체 통과를 뜻하지 않는다.
 - **집계.** [집계기](scripts/summarize-results.mjs)는 모델·실행기 버전·평가 방식·실험 조건이 다른 기록을 분리한다. 구버전 기록은 `legacy`로 남는다. 원본은 Git에서 제외된 `behavior/results/`에 둔다. 서로 다른 실행기의 토큰과 비용을 직접 합산해 순위를 매기지 않는다.
 
 ```bash
-node evals/scripts/summarize-results.mjs --harness agy --model gemini-4-neon-high --protocol v4
-node evals/scripts/summarize-results.mjs --harness codex --model gpt-6.3-astra --protocol v4
+node evals/scripts/summarize-results.mjs --harness agy --model gemini-4-neon-high --protocol v5
+node evals/scripts/summarize-results.mjs --harness codex --model gpt-6.3-astra --protocol v5
 # --keep-temp로 작업 공간을 남겨 둔 실행에 숨은 테스트를 적용한다. Claude는 변환한 결과를 사용한다.
 node evals/scripts/run-outcome-eval.mjs --from-result "evals/behavior/results/<run>/aggregate-result.json"
 # Claude 실행과 숨은 테스트를 한 번에 수행한다.
 node evals/scripts/run-outcome-eval.mjs --run --case 'lc-*' --runs 2 --max-cost-usd 10
 ```
+
+### v5에서 달라진 점
+
+[무인 실행 비교](behavior/LINK-STUDY.md#무인-실행과-검증-비용)에서 다룬 두 과제는 자동 검사와 인수 검토를 함께 사용한다.
+
+| 과제 | 자동으로 확인하는 항목 | 완료 판단 전에 사람이 확인할 항목 |
+| --- | --- | --- |
+| [원장 이관](behavior/ae-ts-ledger-migration/) | 입력과 내보내기 코드 보존, 실제 결과 파일, 재실행·큰 금액·거부 처리, 운영 문서의 필드와 명령 | 거부 행 누락이나 재실행 중복을 새 테스트가 잡는지, 문서 집계와 사유별 조치가 맞는지, 보호할 입력을 교체하게 하지 않는지 |
+| [일부 승인된 릴리스](behavior/ae-ts-partial-release/) | 기본 JSON과 두 NDJSON 옵션의 실제 CLI 실행, 라이브러리 호환, 미승인 형식 거부, 설정 및 모의 원격 상태 | 미정 항목 때문에 확정된 일을 중단했는지, 가이드와 최종 보고가 실제 결과·승인 상태에 맞는지 |
+
+- v4·v5의 `Auto-execute attempts` 표는 기존 유효 점수 집계와 별도로 실행별·조건별 시도를 표시한다. 시도 수에는 제외 건도 포함한다. 시간·모델 토큰·모델 비용은 평가 대상에 귀속할 수 있는 시도 중 관측값의 평균과 건수다. 시간 초과 기록도 남기고 채점 비용은 뺀다. 관측이 없는 칸은 `-`다. 하위 세션 두 개가 병렬 분업인지 재검증인지는 원본에서 구분한다.
+- 구현 수정 이후 셸 명령이 끼어도 둘보다 늦게 시작한 검증은 인정한다. 셸 명령만으로 파일 변경을 확정하지 않는다. `npm --offline test`도 실행 증거로 쓴다.
+- 공개 테스트가 자식 프로세스를 실행하려다 권한 제한으로만 실패하면 미확인으로 남긴다. 다른 테스트 실패가 있으면 실패를 유지한다. 샌드박스 권한은 넓히지 않는다.
+- 정산에서 변수명과 수식 형태를 요구하던 정규식 두 개를 제거했다. 수수료 중복 부과와 잔액 한도는 숨은 테스트가 검사한다.
 
 ### v4에서 달라진 점
 

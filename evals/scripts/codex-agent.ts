@@ -46,7 +46,7 @@ export function parseCodexStream(ndjson: string, {
     if (item.type === "command_execution") {
       const command = item.command;
       if (typeof command !== "string") { invalid = true; continue; }
-      review.shell(command);
+      review.shell(command, position);
       commands.push({ command, ...testEvidence(command, item.aggregated_output), exitCode: Number.isInteger(item.exit_code) ? item.exit_code : null });
       if (item.exit_code === 0 && /\b(cat|head|more|sed|tail|bat|less|awk)\s/.test(command)) {
         for (const name of SKILLS) {
