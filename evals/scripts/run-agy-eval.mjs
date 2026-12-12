@@ -10,7 +10,7 @@ import { sanitizeText } from "./summarize-results.mjs";
 import { parseCaseYaml } from "./validate-evals.mjs";
 
 import { assess, gradeExecution, judgeVerdict, PROTOCOL } from "./assessment.ts";
-import { traceEvidence } from "./trace-evidence.ts";
+import { pushCommandSeen, traceEvidence } from "./trace-evidence.ts";
 import { discoverOracles, measureOutcome } from "./run-outcome-eval.mjs";
 
 const REPO_ROOT = path.resolve(import.meta.dirname, "../..");
@@ -325,6 +325,7 @@ export async function runSuite(opts) {
         error, errorKind, outcome, violations, judgeCalls, changedFiles,
         actualModel: execRes.actualModel, agentStarts: execRes.agentStarts, agentCompleted: execRes.agentCompleted,
         skillReads: execRes.skillReads, preflight: execRes.preflight,
+        pushCommandSeen: pushCommandSeen(execRes.commands),
         ...(opts.keepTemp ? { response: execRes.response, commands: execRes.commands } : {}),
         rawTools: execRes.rawTools, globalSkillReads: globalSkillNames,
         ...(opts.keepTemp ? { tracePath, workspacePath: staged.cwd } : {}),

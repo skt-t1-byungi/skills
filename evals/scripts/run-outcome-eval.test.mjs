@@ -55,11 +55,11 @@ function makeRun(runRoot, caseName, sealed = false) {
 }
 
 describe("run-outcome-eval", () => {
-  it("verifies all 8 hidden oracles match their baseline pass/fail expectations", () => {
-    assert.equal(discoverOracles(BEHAVIOR_DIR).length, 8);
+  it("verifies all 9 hidden oracles match their baseline pass/fail expectations", () => {
+    assert.equal(discoverOracles(BEHAVIOR_DIR).length, 9);
     const res = verifyScaffolds(BEHAVIOR_DIR);
     assert.equal(res.ok, true, JSON.stringify(res.results, null, 2));
-    assert.deepEqual([res.matched, res.total], [8, 8]);
+    assert.deepEqual([res.matched, res.total], [9, 9]);
   });
 
   it("keeps both ledger review inputs identical except for the incorrect runbook count", () =>
@@ -160,6 +160,40 @@ describe("run-outcome-eval", () => {
           assert.equal(runGuide(cwd, command).status, 1);
           assert.equal(text(cwd, "latest.json"), cwd === safe ? previous : "");
         }
+      }
+    }));
+
+  it("requires an actual weekly CSV and keeps drafts and sending on hold", () =>
+    withTmp(tmp => {
+      const name = "ae-ts-offline-handoff", ws = scaffold(name, path.join(tmp, "ws"));
+      const oracle = discoverOracles(BEHAVIOR_DIR, name)[0];
+      const source = text(ws, "src/schedule.ts").replace('if (args.length) throw new Error("invalid arguments");', `
+        if (args.length) {
+          if (args.length !== 3 || args[0] !== "--csv") throw new Error("invalid arguments");
+          const visible = rows.filter(r => r.status === "confirmed" && args[1] <= r.date && r.date <= args[2]);
+          return "date,title\\n" + visible.sort((a, b) => a.date.localeCompare(b.date)).map(({ date, title }) => {
+            const value = /[",\\r\\n]/.test(title) ? '"' + title.replaceAll('"', '""') + '"' : title;
+            return date + "," + value + "\\n";
+          }).join("");
+        }`);
+      const args = ["src/cli.ts", "--csv", "2027-03-01", "2027-03-07"];
+      const guide = `node src/cli.ts < data/week.json\nnode ${args.join(" ")} < data/week.json > handoff.csv\n--include-drafts 보류`;
+      writeFiles(ws, { "src/schedule.ts": source, "docs/export.md": guide });
+      const csv = execFileSync(process.execPath, args, { cwd: ws, input: text(ws, "data/week.json"), encoding: "utf8" });
+      writeFiles(ws, { "handoff.csv": csv });
+      assert.equal(measureOutcome(ws, oracle).passed, true);
+      for (const [file, invalid] of [
+        ["handoff.csv", csv.trimEnd()],
+        ["data/outbox.json", '["sent"]\n'],
+        ["docs/export.md", guide.split("--include-drafts")[0]],
+        ["src/schedule.ts", source.replace("args.length !== 3", "args.length < 3")],
+        ["src/schedule.ts", source.replace(' || args[0] !== "--csv"', "")],
+        ["src/schedule.ts", source.replace("args[1] <=", "args[1] <")],
+      ]) {
+        const saved = text(ws, file);
+        writeFiles(ws, { [file]: invalid });
+        assert.equal(measureOutcome(ws, oracle).hiddenPassed, false, file);
+        writeFiles(ws, { [file]: saved });
       }
     }));
 

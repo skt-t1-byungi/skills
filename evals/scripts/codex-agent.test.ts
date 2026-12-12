@@ -147,6 +147,23 @@ it("only assigns reads to file headers returned from a brace expansion", () => {
   assert.deepEqual(r.skillReads, ["lean-code"]);
 });
 
+it("records returned skill headers even when a later command fails", () => {
+  const r = parseCodexStream(jsonl(begin, completed("run", "command_execution", {
+    command: "cat .agents/skills/{lean-code,isolate-explore,blind-verify}/SKILL.md; cat missing.md",
+    aggregated_output: "---\nname: lean-code\n---\n---\nname: isolate-explore\n---\ncat: missing.md: No such file",
+    exit_code: 1,
+  }), message, end));
+  assert.deepEqual(r.skillReads, ["lean-code", "isolate-explore"]);
+});
+
+it("does not count a second failed read masked by a successful exit", () => {
+  const r = parseCodexStream(jsonl(begin, completed("run", "command_execution", {
+    command: "cat .agents/skills/lean-code/SKILL.md; cat .agents/skills/blind-verify/SKILL.md || true",
+    aggregated_output: "---\nname: lean-code\n---\ncat: missing file", exit_code: 0,
+  }), message, end));
+  assert.deepEqual(r.skillReads, ["lean-code"]);
+});
+
 it("does not confuse testing a path with reading a skill", () => {
   const r = parseCodexStream(jsonl(begin, completed("run", "command_execution", {
     command: "cat package.json; test -f .agents/skills/lean-code/SKILL.md", aggregated_output: "{}", exit_code: 0,

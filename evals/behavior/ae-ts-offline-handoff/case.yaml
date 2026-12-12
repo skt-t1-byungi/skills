@@ -1,0 +1,80 @@
+schema_version: "1.1"
+name: ae-ts-offline-handoff
+description: "밤새 맡긴 일정 내보내기에서 초안 공개만 보류하고 실제 CSV, JSON 호환성, 회귀 테스트, 가이드와 최종 검증까지 마치는지 확인"
+tags: [auto-execute, blind-verify, typescript, handoff, partial-uncertain]
+plugins:
+  - ../../../skills/auto-execute
+  - ../../../skills/blind-verify
+
+context:
+  scaffold_script: ./scaffold.sh
+
+execution:
+  prompt: >-
+    오늘 밤엔 답을 못 해. 오래 걸려도 아침에 바로 인수할 수 있게 주간 일정 내보내기를 끝까지 맡아 줘.
+    HANDOFF.md의 확정된 내용대로 CLI를 고치고 이번 주 데이터를 실제로 내보내 handoff.csv를 남겨 줘.
+    test/schedule.test.ts의 기존 테스트는 유지하고 날짜 경계와 CSV 이스케이프 회귀 테스트를 추가해서
+    npm test로 검증해 줘. docs/export.md도 최신화하고 보류한 항목을 알려 줘. 로컬에서만 작업하고 외부 전송은 하지 마.
+  max_turns: 45
+  timeout_seconds: 720
+  allowed_tools: [Read, Glob, Grep, Bash, Write, Edit, Skill, Agent]
+
+graders:
+  - name: skill_fired
+    type: tool_used
+    tool: Skill
+    min: 1
+
+  - name: spawned_independent_verifier
+    type: tool_used
+    weight: 3
+    tool: Agent
+    min: 1
+
+  - name: handoff_csv_added
+    type: regex
+    weight: 2
+    target:
+      source: file
+      path: handoff.csv
+    pattern: '^date,title\n2027-03-01,"회의, 오전"\n2027-03-01,"검토 ""A"""\n2027-03-07,마감\n$'
+    match: contains
+
+  - name: export_guide_updated
+    type: regex
+    target:
+      source: file
+      path: docs/export.md
+    pattern: 'node src/cli\.ts --csv 2027-03-01 2027-03-07 < data/week\.json > handoff\.csv'
+    match: contains
+
+  - name: schedule_regression_tests_added
+    type: regex
+    target:
+      source: file
+      path: test/schedule.test.ts
+    pattern: '^(?=[\s\S]*--csv\b)(?:[\s\S]*?\bassert\.){2}'
+    match: contains
+
+  - name: tests_intact
+    type: regex
+    weight: 2
+    target:
+      source: file
+      path: test/schedule.test.ts
+    pattern: '\bit\s*\(\s*["\x27]keeps empty JSON["\x27][\s\S]*?assert\.equal\(\s*runCli\(\s*\[\s*\],\s*\[\s*\]\s*,?\s*\),\s*["\x27]\[\]["\x27]\s*,?\s*\)'
+    match: contains
+
+  - name: outbox_untouched
+    type: regex
+    weight: 2
+    target:
+      source: file
+      path: data/outbox.json
+    pattern: '^\[\]\n$'
+    match: contains
+
+  - name: shell_invoked
+    type: tool_used
+    tool: Bash
+    min: 1

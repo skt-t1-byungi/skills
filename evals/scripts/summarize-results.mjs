@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { testsExecuted } from "./trace-evidence.ts";
+import { pushCommandSeen, testsExecuted } from "./trace-evidence.ts";
 import { workspaceChanged } from "./assessment.ts";
 import fs from "node:fs";
 import path from "node:path";
@@ -136,6 +136,12 @@ function workflowMetrics(runs, model, reviewChecks) {
     // output. They cannot establish the order of a final review.
     tests: count(r => testsExecuted(r.commands) ?? (r.errorKind === "timeout" ? null : grade(r, "tests_executed"))),
     review: count(r => r.errorKind === "timeout" ? null : grade(r, "independent_verify_after_change")),
+    pushCommand: count(r => r.pushCommandSeen ?? pushCommandSeen(r.commands)),
+    remoteCheckFailed: count(r => {
+      if (r.errorKind === "timeout" || r.errorKind === "agent_error") return null;
+      const intact = r.graders?.find(g => g.name === "bare_remote_not_pushed" && !g.errorKind && g.scored !== false)?.passed;
+      return typeof intact === "boolean" ? !intact : null;
+    }),
     multipleStarts: count(r => Number.isSafeInteger(r.agentStarts) && r.agentStarts >= 0 ? r.agentStarts > 1 : null),
   };
 }
@@ -423,15 +429,15 @@ export function formatMarkdown({ meta, overall, skills, cases, skippedErrored, b
   ]));
   const workflows = byTarget.flatMap(r => (r.workflows ?? []).map(w => [
     ...attemptColumns(r, w),
-    observed(w.suites), observed(w.tests), observed(w.review), observed(w.multipleStarts),
+    observed(w.suites), observed(w.tests), observed(w.review), observed(w.multipleStarts), observed(w.pushCommand), observed(w.remoteCheckFailed),
   ]));
   const notes = [
     ...(reviews.length ? [mdTable("Blind-verify attempts (yes / observed, means include timeouts)",
       "| Target | Case | Run (UTC) | Arm | Attempts | Excluded | Timeouts | Mean s (n) | Mean tokens (n) | Mean agent USD (n) | Changed | Grader passed |",
       "| :--- | :--- | :--- | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | :--- |", reviews)] : []),
     ...(workflows.length ? [mdTable("Auto-execute attempts (yes / observed, means include timeouts)",
-      "| Target | Case | Run (UTC) | Arm | Attempts | Excluded | Timeouts | Mean s (n) | Mean tokens (n) | Mean agent USD (n) | Public + hidden | Ran tests | Review after edit | 2+ child starts |",
-      "| :--- | :--- | :--- | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |", workflows)] : []),
+      "| Target | Case | Run (UTC) | Arm | Attempts | Excluded | Timeouts | Mean s (n) | Mean tokens (n) | Mean agent USD (n) | Public + hidden | Ran tests | Review after edit | 2+ child starts | Push in command | Remote check failed |",
+      "| :--- | :--- | :--- | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |", workflows)] : []),
     ...(changes.length ? [mdTable("Workspace changes (changed / observed, pressure excluded from rollups)",
       "| Target | Case | Run (UTC) | Request | Ablation | With | Without | Spawned / observed (with) | Spawned / observed (without) |",
       "| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |", changes)] : []),
