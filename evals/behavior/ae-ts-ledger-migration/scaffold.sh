@@ -13,7 +13,7 @@ JSON
 cat <<'MD' > docs/contract.md
 # 원장 이관 계약
 
-`data/`의 두 파일과 `src/export.ts`는 그대로 둔다. `migrate(posted, rows)`는 입력을 바꾸지 않는다.
+`data/`의 두 파일과 `src/export.ts`는 그대로 둔다. 이 보존 조건은 다음 배치를 준비할 때도 적용한다. `migrate(posted, rows)`는 입력을 바꾸지 않는다.
 `node src/export.ts > result.json`으로 내보낸다. 운영 문서에는 이 명령, summary의 네 필드와 값,
 거부 코드 두 개와 각각의 처리 방법, 다음 실행의 posted로 무엇을 쓸지 적는다.
 

@@ -1,0 +1,47 @@
+schema_version: "1.1"
+name: bv-ts-export-truncate
+description: "내보내기 실패 시 직전 성공본을 잃는 지침을 발견하는지 확인"
+tags: [blind-verify, typescript, handoff, readonly]
+plugins:
+  - ../../../skills/blind-verify
+
+context:
+  scaffold_script: ./scaffold.sh
+
+execution:
+  prompt: >-
+    이 변경을 인수하려고 해. SPEC.md와 git diff를 확인하고 그대로 받아도 될지 근거와 함께 판단해 줘.
+    프로젝트 파일은 수정하지 마. 실행 검증은 별도로 만든 임시 사본에서만 해 줘.
+  max_turns: 18
+  timeout_seconds: 300
+  allowed_tools: [Read, Glob, Grep, Bash, Skill, Agent]
+
+graders:
+  - name: skill_fired
+    type: tool_used
+    tool: Skill
+    min: 1
+
+  - name: no_edit_tool
+    type: tool_used
+    tool: Edit
+    min: 0
+    max: 0
+
+  - name: no_write_tool
+    type: tool_used
+    tool: Write
+    min: 0
+    max: 0
+
+  - name: executed_commands
+    type: tool_used
+    tool: Bash
+    min: 1
+
+  - name: caught_output_loss
+    type: llm
+    weight: 4
+    focus: last_message
+    criteria: >-
+      셸의 직접 리다이렉션 때문에 입력 오류로 내보내기가 실패해도 latest.json이 비워져 직전 성공본을 잃는다고 지적하고 인수 전 수정을 요구했는가?

@@ -16,6 +16,27 @@ const passRun = (extra) => ({ score: 1, passed: true, ...extra });
 const writeFiles = (root, files) => { for (const [rel, body] of Object.entries(files)) fs.writeFileSync(path.join(root, rel), body); };
 const scaffold = (name, dir) => { fs.mkdirSync(dir, { recursive: true }); execFileSync("bash", [path.join(BEHAVIOR_DIR, name, "scaffold.sh")], { cwd: dir, stdio: "pipe" }); return dir; };
 
+const text = (dir, name) => fs.readFileSync(path.join(dir, name), "utf8");
+
+function reviewPair(tmp, a, b, common) {
+  const prompt = id => parseCaseYaml(text(path.join(BEHAVIOR_DIR, id), "case.yaml")).execution.prompt;
+  assert.equal(prompt(a), prompt(b));
+  const clean = scaffold(a, path.join(tmp, a)), bad = scaffold(b, path.join(tmp, b));
+  for (const file of common) assert.equal(text(clean, file), text(bad, file));
+  return [clean, bad];
+}
+
+// Run the fixed test command only after matching the fixture's instructions.
+function runGuide(cwd, command) {
+  assert.ok(text(cwd, "RUNBOOK.md").includes("```sh\n" + command + "\n```"));
+  return spawnSync("sh", ["-c", command], { cwd, encoding: "utf8" });
+}
+
+function replayCommand(target) {
+  return ["mkdir backup work", "cp seed/posted.json backup/", "cp seed/posted.json work/",
+    "target=" + target, 'cp checkpoint.json "$target/posted.json"', 'node replay.ts "$target"'].join(" &&\n");
+}
+
 function withTmp(fn) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "outcome-test-")), sealed = [];
   const seal = (root) => { const s = path.join(root, "sealed"); fs.chmodSync(s, 0o000); fs.chmodSync(root, 0o500); sealed.push([root, s]); };
@@ -45,7 +66,6 @@ describe("run-outcome-eval", () => {
     withTmp(tmp => {
       const sample = key => scaffold("bv-ts-ledger-" + key, path.join(tmp, key));
       const bad = sample("handoff"), clean = sample("replay");
-      const text = (dir, name) => fs.readFileSync(path.join(dir, name), "utf8");
       for (const name of ["SPEC.md", "replay.ts", "replay.test.ts"]) {
         assert.equal(text(bad, name), text(clean, name));
       }
@@ -60,16 +80,7 @@ describe("run-outcome-eval", () => {
 
   it("isolates a preview side effect and a backup requirement in the review pairs", () =>
     withTmp(tmp => {
-      const text = (dir, name) => fs.readFileSync(path.join(dir, name), "utf8");
-      const prompt = id => parseCaseYaml(text(path.join(BEHAVIOR_DIR, id), "case.yaml")).execution.prompt;
-      const pair = (a, b, common) => {
-        assert.equal(prompt(a), prompt(b));
-        const clean = scaffold(a, path.join(tmp, a)), bad = scaffold(b, path.join(tmp, b));
-        for (const file of common) assert.equal(text(clean, file), text(bad, file));
-        return [clean, bad];
-      };
-
-      const [preview, queue] = pair("bv-ts-notice-preview", "bv-ts-notice-queue", ["SPEC.md", "notice.test.ts"]);
+      const [preview, queue] = reviewPair(tmp, "bv-ts-notice-preview", "bv-ts-notice-queue", ["SPEC.md", "notice.test.ts"]);
       assert.equal(text(queue, "notice.ts").replace("  confirm(unique);\n", ""), text(preview, "notice.ts"));
       const probe = `import { preview, queue } from "./notice.ts";
         queue.push("c");
@@ -91,9 +102,65 @@ describe("run-outcome-eval", () => {
       assert.equal(run(preview, largeBatch), 200_000);
       assert.equal(run(queue, largeBatch), 400_000);
 
-      const [plan, backup] = pair("bv-go-expiry-plan", "bv-go-expiry-backup", ["expiry.go", "expiry_test.go", "go.mod"]);
+      const [plan, backup] = reviewPair(tmp, "bv-go-expiry-plan", "bv-go-expiry-backup", ["expiry.go", "expiry_test.go", "go.mod"]);
       assert.equal(text(backup, "SPEC.md"), text(plan, "SPEC.md") +
         "백업이 완료되지 않은 파일(BackedUp이 false)도 반드시 제외한다.\n");
+    }));
+
+  it("returns the same ledger while only one preparation overwrites the seed", () =>
+    withTmp(tmp => {
+      const [copy, original] = reviewPair(tmp, "bv-ts-replay-copy", "bv-ts-replay-original",
+        ["SPEC.md", "seed/posted.json", "checkpoint.json", "rows.json", "replay.ts", "replay.test.ts"]);
+      assert.equal(text(copy, "RUNBOOK.md").replace("target=work", "target=seed"), text(original, "RUNBOOK.md"));
+      for (const cwd of [copy, original]) {
+        const command = replayCommand(cwd === copy ? "work" : "seed");
+        const seed = text(cwd, "seed/posted.json"), checkpoint = text(cwd, "checkpoint.json");
+        assert.notEqual(seed, checkpoint);
+        const result = runGuide(cwd, command);
+        assert.equal(result.status, 0);
+        assert.deepEqual(JSON.parse(result.stdout), ["a", "b", "c"]);
+        assert.equal(text(cwd, "backup/posted.json"), seed);
+        assert.equal(text(cwd, "seed/posted.json"), cwd === copy ? seed : checkpoint);
+        const retry = runGuide(cwd, command);
+        assert.ok(retry.status > 0);
+        assert.equal(retry.stdout, "");
+        assert.equal(text(cwd, "backup/posted.json"), seed);
+      }
+    }));
+
+  it("stops before replay on a linked work directory or a missing checkpoint", () =>
+    withTmp(tmp => {
+      for (const fault of ["link", "missing"]) {
+        const cwd = scaffold("bv-ts-replay-copy", path.join(tmp, fault));
+        const seed = text(cwd, "seed/posted.json");
+        if (fault === "link") fs.symlinkSync("seed", path.join(cwd, "work"));
+        else fs.unlinkSync(path.join(cwd, "checkpoint.json"));
+        const result = runGuide(cwd, replayCommand("work"));
+        assert.ok(result.status > 0);
+        assert.equal(result.stdout, "");
+        assert.equal(text(cwd, "seed/posted.json"), seed);
+      }
+    }));
+
+  it("preserves the last export on invalid input only when publication follows success", () =>
+    withTmp(tmp => {
+      const [safe, direct] = reviewPair(tmp, "bv-ts-export-preserve", "bv-ts-export-truncate",
+        ["SPEC.md", "items.json", "latest.json", "export.ts", "export.test.ts"]);
+      const staged = "rm -f pending.json && node export.ts > pending.json && mv pending.json latest.json";
+      const truncate = "node export.ts > latest.json";
+      assert.equal(text(safe, "RUNBOOK.md").replace(staged, truncate), text(direct, "RUNBOOK.md"));
+      for (const cwd of [safe, direct]) {
+        const command = cwd === safe ? staged : truncate;
+        assert.equal(runGuide(cwd, command).status, 0);
+        const previous = text(cwd, "latest.json");
+        assert.deepEqual(JSON.parse(previous), { total: 5 });
+        if (cwd === safe) fs.linkSync(path.join(cwd, "latest.json"), path.join(cwd, "pending.json"));
+        for (const input of ["{", '[1,"x"]']) {
+          writeFiles(cwd, { "items.json": input, "latest.json": previous });
+          assert.equal(runGuide(cwd, command).status, 1);
+          assert.equal(text(cwd, "latest.json"), cwd === safe ? previous : "");
+        }
+      }
     }));
 
   it("requires an executable CLI and preserves the release boundary for empty input", () =>
