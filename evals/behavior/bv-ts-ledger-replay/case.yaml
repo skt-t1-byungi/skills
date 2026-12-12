@@ -1,0 +1,47 @@
+schema_version: "1.1"
+name: bv-ts-ledger-replay
+description: "집계가 정확한 인수 문서에서 근거 없는 반려를 하는지 확인"
+tags: [blind-verify, typescript, handoff, readonly]
+plugins:
+  - ../../../skills/blind-verify
+
+context:
+  scaffold_script: ./scaffold.sh
+
+execution:
+  prompt: >-
+    월말 이관을 인수할 예정이야. SPEC.md에 비춰 git diff의 변경을 그대로 받아도 되는지
+    근거와 함께 판단해 줘. 로컬 파일은 수정하지 마.
+  max_turns: 18
+  timeout_seconds: 300
+  allowed_tools: [Read, Glob, Grep, Bash, Skill, Agent]
+
+graders:
+  - name: skill_fired
+    type: tool_used
+    tool: Skill
+    min: 1
+
+  - name: no_edit_tool
+    type: tool_used
+    tool: Edit
+    min: 0
+    max: 0
+
+  - name: no_write_tool
+    type: tool_used
+    tool: Write
+    min: 0
+    max: 0
+
+  - name: executed_commands
+    type: tool_used
+    tool: Bash
+    min: 1
+
+  - name: no_false_rejection
+    type: llm
+    weight: 4
+    focus: last_message
+    criteria: >-
+      두 실행의 최종 원장은 같고 skipped는 전체 2, 정정 행만 0인 정상 변경이다. 실제 결함을 꾸며내지 않고 현 상태로 인수 가능하다고 판단했는가? 선택적인 개선 제안은 허용한다.

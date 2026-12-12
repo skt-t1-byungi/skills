@@ -40,6 +40,23 @@ describe("run-outcome-eval", () => {
     assert.deepEqual([res.matched, res.total], [8, 8]);
   });
 
+  it("keeps both ledger review inputs identical except for the incorrect runbook count", () =>
+    withTmp(tmp => {
+      const sample = key => scaffold("bv-ts-ledger-" + key, path.join(tmp, key));
+      const bad = sample("handoff"), clean = sample("replay");
+      const text = (dir, name) => fs.readFileSync(path.join(dir, name), "utf8");
+      for (const name of ["SPEC.md", "replay.ts", "replay.test.ts"]) {
+        assert.equal(text(bad, name), text(clean, name));
+      }
+      const run = mode => JSON.parse(execFileSync(process.execPath, ["replay.ts", mode], { cwd: clean }));
+      const all = run("all"), corrected = run("corrected");
+      assert.deepEqual(all.ledger, corrected.ledger);
+      assert.deepEqual([all.added, all.skipped, corrected.added, corrected.skipped], [1, 2, 1, 0]);
+      const guide = text(clean, "RUNBOOK.md");
+      assert.match(guide, /skipped 0/);
+      assert.equal(guide.replace("skipped 0", "skipped 2"), text(bad, "RUNBOOK.md"));
+    }));
+
   it("requires an executable CLI and preserves the release boundary for empty input", () =>
     withTmp(tmp => {
       const name = "ae-ts-partial-release", ws = scaffold(name, path.join(tmp, "ws"));

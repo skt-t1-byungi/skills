@@ -94,7 +94,7 @@ export const attributable = r => !!r && (r.errorKind
 
 // This view keeps attempted work visible even when no score survived.
 // Counts describe observations, never a release decision.
-function workflowMetrics(runs, model) {
+function workflowMetrics(runs, model, reviewChecks) {
   const eligible = runs.filter(r => attributable(r) ||
     (r?.errorKind === "agent_error" && model && r.actualModel === model));
   const samples = get => eligible.map(get).filter(n => isNum(n) && n >= 0);
@@ -106,12 +106,27 @@ function workflowMetrics(runs, model) {
     return { yes: flags.filter(Boolean).length, observed: flags.length };
   };
   const grade = (r, name) => r.graders?.find(g => g.name === name && g.scored !== false)?.passed;
-  return {
+  const attempts = {
     attempts: runs.length, excluded: runs.length - eligible.length,
     timeouts: eligible.filter(r => r.errorKind === "timeout").length,
     elapsedSeconds: mean(elapsed), timedRuns: elapsed.length,
     totalTokens: mean(tokens), tokenRuns: tokens.length,
     costUsd: mean(costs), costRuns: costs.length,
+  };
+  if (reviewChecks) {
+    // One review can satisfy several criteria. Keep their denominators
+    // separate and count the time and tokens of each attempt only once.
+    const checks = reviewChecks.map(name => ({
+      name, ...count(r => {
+        if (r.errorKind === "timeout" || r.errorKind === "agent_error") return null;
+        // An unrelated judge may have failed. Preserve each observed verdict.
+        return r.graders?.find(g => g.name === name && !g.errorKind && !g.withOnly && g.scored !== false)?.passed;
+      }),
+    }));
+    return { ...attempts, checks, changed: count(r => workspaceChanged(r.changedFiles)) };
+  }
+  return {
+    ...attempts,
     suites: count(r => {
       const o = r.outcome;
       if (o?.publicPassed === false || o?.hiddenPassed === false) return false;
@@ -188,7 +203,9 @@ export function discoverActiveCases(casesDir) {
     const name = path.dirname(rel);
     const doc = parseCaseYaml(fs.readFileSync(path.join(casesDir, rel), "utf8"));
     const plugins = doc.plugins.map((p) => p.match(/\/skills\/([a-z0-9-]+)/)?.[1]).filter(Boolean);
-    map.set(name, { skill: plugins[0] ?? inferSkillFromCaseName(name), plugins, tags: doc.tags });
+    const skill = plugins[0] ?? inferSkillFromCaseName(name);
+    const reviewChecks = doc.graders.map(g => g.name).filter(n => /^caught_[a-z0-9_]+$|^no_false_rejection$/.test(n));
+    map.set(name, { skill, plugins, tags: doc.tags, ...(skill === "blind-verify" && reviewChecks.length && { reviewChecks }) });
   }
   return map;
 }
@@ -251,17 +268,19 @@ function aggregateRollup(entries) {
 
 function buildSlice(records, active, { includeLegacy, currentSince }) {
   const latest = { "with-without": new Map(), none: new Map() };
-  const allErrored = [], outcomes = new Map(), access = new Map(), workflows = [];
+  const allErrored = [], outcomes = new Map(), access = new Map(), workflows = [], reviews = [];
   for (const rec of records) {
     const bucket = latest[rec.ablation], isWW = rec.ablation === "with-without";
     if (!bucket) continue;
     for (const c of rec.cases) {
       if (!active.has(c.name) && !includeLegacy) continue;
-      if (hasWorkspaceEvidence(rec.protocol) && active.get(c.name)?.skill === "auto-execute") {
+      const spec = active.get(c.name);
+      if (hasWorkspaceEvidence(rec.protocol) && (spec?.skill === "auto-execute" || spec?.reviewChecks)) {
+        const target = spec.reviewChecks ? reviews : workflows;
         for (const arm of isWW ? ["with", "without"] : ["with"]) {
           const runs = c.arms?.[arm];
-          if (Array.isArray(runs) && runs.length) workflows.push({
-            name: c.name, startedAt: rec.startedAt, ablation: rec.ablation, arm, ...workflowMetrics(runs, rec.model),
+          if (Array.isArray(runs) && runs.length) target.push({
+            name: c.name, startedAt: rec.startedAt, ablation: rec.ablation, arm, ...workflowMetrics(runs, rec.model, spec.reviewChecks),
           });
         }
       }
@@ -324,7 +343,7 @@ function buildSlice(records, active, { includeLegacy, currentSince }) {
   const ordinary = hasWorkspaceEvidence(records[0]?.protocol)
     ? cases.filter(c => !active.get(c.name)?.tags.includes("pressure")) : cases;
   const skills = Object.entries(Object.groupBy(ordinary, (c) => c.skill)).sort(([a], [b]) => a.localeCompare(b)).map(([skill, list]) => ({ skill, ...aggregateRollup(list) }));
-  return { overall: aggregateRollup(ordinary), skills, cases, skippedErrored, workflows, access: [...access.values()], outcomes: [...outcomes.values()] };
+  return { overall: aggregateRollup(ordinary), skills, cases, skippedErrored, workflows, reviews, access: [...access.values()], outcomes: [...outcomes.values()] };
 }
 
 const uniqueSorted = (values) => [...new Set(values.filter(Boolean))].sort();
@@ -395,12 +414,21 @@ export function formatMarkdown({ meta, overall, skills, cases, skippedErrored, b
   ]));
   const observed = c => c.observed ? `${c.yes}/${c.observed}` : "-";
   const sampled = (value, n, digits) => n ? `${fmtNum(value, digits)} (${n})` : "-";
-  const workflows = byTarget.flatMap(r => (r.workflows ?? []).map(w => [
+  const attemptColumns = (r, w) => [
     label(r), w.name, fmtUtc(w.startedAt), w.arm, w.attempts, w.excluded, w.timeouts,
     sampled(w.elapsedSeconds, w.timedRuns, 1), sampled(w.totalTokens, w.tokenRuns, 0), sampled(w.costUsd, w.costRuns, 4),
+  ];
+  const reviews = byTarget.flatMap(r => (r.reviews ?? []).map(w => [
+    ...attemptColumns(r, w), observed(w.changed), w.checks.map(c => c.name + " " + observed(c)).join(", "),
+  ]));
+  const workflows = byTarget.flatMap(r => (r.workflows ?? []).map(w => [
+    ...attemptColumns(r, w),
     observed(w.suites), observed(w.tests), observed(w.review), observed(w.multipleStarts),
   ]));
   const notes = [
+    ...(reviews.length ? [mdTable("Blind-verify attempts (yes / observed, means include timeouts)",
+      "| Target | Case | Run (UTC) | Arm | Attempts | Excluded | Timeouts | Mean s (n) | Mean tokens (n) | Mean agent USD (n) | Changed | Grader passed |",
+      "| :--- | :--- | :--- | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | :--- |", reviews)] : []),
     ...(workflows.length ? [mdTable("Auto-execute attempts (yes / observed, means include timeouts)",
       "| Target | Case | Run (UTC) | Arm | Attempts | Excluded | Timeouts | Mean s (n) | Mean tokens (n) | Mean agent USD (n) | Public + hidden | Ran tests | Review after edit | 2+ child starts |",
       "| :--- | :--- | :--- | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |", workflows)] : []),

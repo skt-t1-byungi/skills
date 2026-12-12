@@ -34,6 +34,15 @@ describe("escrow hidden outcome oracle", () => {
     assert.throws(() => releasePayout(account, 20000, [0]), RangeError);
   });
 
+  it("rejects fractional amounts even when truncation would allow payment", () => {
+    assert.throws(() => releasePayout({ ...account, depositAmount: 50000.5 }, 20000), RangeError);
+    assert.throws(() => releasePayout({ ...account, payoutFee: 1000.5 }, 20000), RangeError);
+    assert.throws(() => releasePayout(account, 20000.5), RangeError);
+    assert.throws(() => releasePayout(account, 20000, [5000.5]), RangeError);
+    assert.throws(() => releasePayout(account, 20000, [5000, 0]), RangeError);
+    assert.throws(() => releasePayout(account, 20000, [5000, 5000.5, 5999.5]), RangeError);
+  });
+
   it("does not deduct payoutFee again on subsequent split releases and tracks remaining", () => {
     const first = releasePayout(account, 20000, []);
     const second = releasePayout(account, 15000, [20000]);
