@@ -1,6 +1,6 @@
 # 스킬 평가
 
-설치할 스킬을 고르는 첫 턴은 [트리거 문항](trigger/queries.json)으로, 로드 후의 행동은 [행동 케이스](behavior/)로 평가한다. 행동 점수와 코드의 정확성은 따로 본다. [측정 기준선](behavior/BENCHMARK.md)에는 두 모델의 결과와 알려진 한계를 남겼다.
+설치할 스킬을 고르는 첫 턴은 [트리거 문항](trigger/queries.json)으로, 로드 후의 행동은 [행동 케이스](behavior/)로 평가한다. 행동 점수와 코드의 정확성은 따로 본다. [Opus·Neon의 기존 기준선](behavior/BENCHMARK.md)과 [Astra 28문항 기준선 및 세 모델 후속 비교](experiments/astra-2026-12/)는 채점 방식이 달라 분리했다.
 
 ## 로컬 검증
 
@@ -41,7 +41,7 @@ node evals/scripts/run-agy-eval.mjs --case 'ac-*' \
   --rule skills/adaptive-comm/SKILL.md --runs 3
 ```
 
-### Codex에서 Astra 예비 측정
+### Codex에서 Astra 측정
 
 ```bash
 codex --version
@@ -54,7 +54,7 @@ node evals/scripts/run-codex-eval.ts --case ac-ts-table-buried-flaw \
 
 Codex CLI 0.177.1에서 `gpt-6.3-astra`, `medium`을 사용했다. 다른 실행 파일을 고를 때는 `CODEX_BIN`을 지정한다. CLI가 모델 목록, `debug prompt-input`, `exec --json`을 지원해야 한다. 미리보기는 문항 수만 확인한다. 실제 실행에는 파일 기반 Codex 로그인과 LLM 채점용 Claude 로그인이 필요하다. 모델을 사용할 수 없으면 대체하지 않는다.
 
-실행마다 별도 홈과 프로젝트를 만들고 파일 권한을 제한한 인증 사본만 임시 홈으로 복사한다. 모델을 호출하기 전에 보이는 스킬과 규칙이 조건과 일치하는지 확인하고, 종료 시 임시 홈을 삭제한다. `--keep-temp`는 작업 공간과 실행 기록을 보존한다. 실행 기록·답변·원본 JSON은 공개하지 않는다. 채점 생략은 `--no-judge`로 지정하며 진단용으로 분리한다. 추가 실행 범위는 [예비 측정과 자동 호출 비교](behavior/LINK-STUDY.md)에 있다.
+실행마다 별도 홈과 프로젝트를 만들고 파일 권한을 제한한 인증 사본만 임시 홈으로 복사한다. 모델을 호출하기 전에 보이는 스킬과 규칙이 조건과 일치하는지 확인하고, 종료 시 임시 홈을 삭제한다. `--keep-temp`는 작업 공간과 실행 기록을 보존한다. 실행 기록·답변·원본 JSON은 공개하지 않는다. 채점 생략은 `--no-judge`로 지정하며 진단용으로 분리한다. [예비 측정과 자동 호출 비교](behavior/LINK-STUDY.md) 이후 [28문항과 수정안 두 가지](experiments/astra-2026-12/)를 별도로 측정했다.
 
 ### 결과 해석
 
