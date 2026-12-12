@@ -17,6 +17,24 @@ test("requires a test command and completion, not just a shell invocation or an 
   assert.equal(testsExecuted([cmd("npm test", 1)]), true);
 });
 
+test("recognizes Node type stripping and keeps an absent compound exit status unknown", () => {
+  const node = "node --experimental-strip-types --test notice.test.ts";
+  const compound = "node -v; " + node;
+  const output = "ℹ tests 2\nℹ suites 0\nℹ pass 2\nℹ fail 0";
+  assert.equal(testsExecuted([cmd(node)]), true);
+  assert.equal(testsExecuted([cmd(compound)]), false);
+  assert.equal(testsExecuted([{ ...cmd(compound), ...testEvidence(compound, output) }]), true);
+  assert.deepEqual(testEvidence("node --experimental-strip-types --test-reporter spec", output), {});
+  const go = "go version && go test -race ./... && go vet ./...";
+  const unresolved = { ...cmd(go, null), ...testEvidence(go, "ok example.invalid/expiry 1.333s") };
+  assert.equal(testsExecuted([unresolved]), null);
+  const cached = testEvidence(go, "ok  \texample.invalid/expiry\t(cached)\r\n");
+  assert.equal(testsExecuted([{ ...cmd(go, null), ...cached }]), null);
+  assert.equal(testsExecuted([{ ...cmd(go), ...cached }]), true);
+  assert.deepEqual(testEvidence(go, "FAIL example.invalid/expiry (cached)"), {});
+  assert.equal(testsExecuted([unresolved, cmd("go test ./...")]), true);
+});
+
 test("agy groups active and completed steps; a detached worker is not evidence of completion", () => {
   const step = (step_index: number, tool_name: string, tool_info: object, fields = {}) => ({
     event: "step_update", step_update: { step_index, step_type: "tool", state: "DONE", tool_name, tool_info, ...fields },

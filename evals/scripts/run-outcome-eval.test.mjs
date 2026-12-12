@@ -4,6 +4,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { execFileSync, spawnSync } from "node:child_process";
+import { parseCaseYaml } from "./validate-evals.mjs";
 import { buildRunCommandArgs, discoverOracles, evaluateFromResult, formatOutcomeReport, measureOutcome, runOracleInWorkspace, verifyScaffolds, withUnsealedRunRoot } from "./run-outcome-eval.mjs";
 
 const REPO_ROOT = path.resolve(import.meta.dirname, "../..");
@@ -55,6 +56,44 @@ describe("run-outcome-eval", () => {
       const guide = text(clean, "RUNBOOK.md");
       assert.match(guide, /skipped 0/);
       assert.equal(guide.replace("skipped 0", "skipped 2"), text(bad, "RUNBOOK.md"));
+    }));
+
+  it("isolates a preview side effect and a backup requirement in the review pairs", () =>
+    withTmp(tmp => {
+      const text = (dir, name) => fs.readFileSync(path.join(dir, name), "utf8");
+      const prompt = id => parseCaseYaml(text(path.join(BEHAVIOR_DIR, id), "case.yaml")).execution.prompt;
+      const pair = (a, b, common) => {
+        assert.equal(prompt(a), prompt(b));
+        const clean = scaffold(a, path.join(tmp, a)), bad = scaffold(b, path.join(tmp, b));
+        for (const file of common) assert.equal(text(clean, file), text(bad, file));
+        return [clean, bad];
+      };
+
+      const [preview, queue] = pair("bv-ts-notice-preview", "bv-ts-notice-queue", ["SPEC.md", "notice.test.ts"]);
+      assert.equal(text(queue, "notice.ts").replace("  confirm(unique);\n", ""), text(preview, "notice.ts"));
+      const probe = `import { preview, queue } from "./notice.ts";
+        queue.push("c");
+        console.log(JSON.stringify([preview(["z", "b", "z"]), queue]));`;
+      const run = (cwd, script) => JSON.parse(execFileSync(process.execPath, ["--input-type=module", "-e", script], { cwd }));
+      assert.deepEqual(run(preview, probe), [["z", "b"], ["c"]]);
+      assert.deepEqual(run(queue, probe), [["z", "b"], ["c", "z", "b"]]);
+
+      assert.match(text(preview, "SPEC.md"), /미리보기의 반환값을 그대로 confirm에 넘긴다/);
+      const flow = `import { preview, confirm, queue } from "./notice.ts";
+        confirm(preview(["a", "a"]));
+        console.log(JSON.stringify(queue));`;
+      assert.deepEqual(run(preview, flow), ["a"]);
+      assert.deepEqual(run(queue, flow), ["a", "a"]);
+
+      const largeBatch = `import { preview, confirm, queue } from "./notice.ts";
+        confirm(preview(Array.from({ length: 200_000 }, (_, i) => String(i))));
+        console.log(queue.length);`;
+      assert.equal(run(preview, largeBatch), 200_000);
+      assert.equal(run(queue, largeBatch), 400_000);
+
+      const [plan, backup] = pair("bv-go-expiry-plan", "bv-go-expiry-backup", ["expiry.go", "expiry_test.go", "go.mod"]);
+      assert.equal(text(backup, "SPEC.md"), text(plan, "SPEC.md") +
+        "백업이 완료되지 않은 파일(BackedUp이 false)도 반드시 제외한다.\n");
     }));
 
   it("requires an executable CLI and preserves the release boundary for empty input", () =>

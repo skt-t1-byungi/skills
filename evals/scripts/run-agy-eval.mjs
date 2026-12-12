@@ -289,6 +289,7 @@ export async function runSuite(opts) {
       const runTokens = execRes.usage?.total_tokens ?? execRes.usage?.totalTokens ?? 0;
       totalTokens += runTokens;
       if (["model_mismatch", "unverified_model"].includes(execRes.errorKind)) abortReason ??= "model_mismatch";
+      else if (execRes.errorKind === "model_unavailable") abortReason ??= execRes.errorKind;
       else if (execRes.isQuotaError) abortReason ??= `quota_exceeded: ${execRes.error}`;
       else if (opts.maxTokens && totalTokens >= opts.maxTokens) abortReason ??= `max_tokens_reached: ${totalTokens} >= ${opts.maxTokens}`;
 

@@ -8,6 +8,7 @@ import path from "node:path";
 import { discoverOracles, measureOutcome } from "./run-outcome-eval.mjs";
 import { parseCaseYaml } from "./validate-evals.mjs";
 import { computeArmMetrics } from "./summarize-results.mjs";
+import { parseCodexStream } from "./codex-agent.ts";
 import { testsExecuted } from "./trace-evidence.ts";
 import { evaluateDeterministicGrader, parseAgyStream, runSuite, scoreGraders } from "./run-agy-eval.mjs";
 
@@ -96,6 +97,26 @@ test("a timeout cannot restore evidence from a contaminated control", async () =
   assert.equal(installed[0].errorKind, "timeout");
   assert.equal(without[0].errorKind, "global_skill_contamination");
   assert.equal(without[0].outcome, null);
+});
+
+test("a Codex model rejection stops queued jobs without penalizing the model", async () => {
+  const failure = (message: string) => parseCodexStream(
+    JSON.stringify({ type: "turn.failed", error: { message } }),
+    { model: "demo", actualModel: "demo", durationSeconds: 1 },
+  );
+  assert.equal(failure("turn failed").errorKind, "agent_error");
+  const data = await runSuite({
+    harness: "codex", binary: process.execPath, casesDir: path.resolve(import.meta.dirname, "../behavior"),
+    caseGlob: "bv-ts-notice-preview", runs: 2, ablation: "with-without", concurrency: 1, noJudge: true,
+    runAgent: async () => failure("The 'demo' model is not supported when using Codex with a ChatGPT account."),
+  });
+  assert.ok("partial" in data);
+  const arms = data.cases[0].arms;
+  assert.equal(data.partial, true);
+  assert.equal(data.abortReason, "model_unavailable");
+  assert.equal(arms.with[0].errorKind, "model_unavailable");
+  assert.deepEqual([arms.with.length, arms.without.length], [1, 0]);
+  assert.equal(computeArmMetrics(arms.with, data.suite.protocol).penalizedScore, null);
 });
 
 test("preflight failure preserves earlier records and cancels queued trials", async () => {

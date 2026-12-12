@@ -9,9 +9,9 @@ function shellBody(command: string) {
 // test runner summary before crediting a test embedded later in the script.
 export function testEvidence(command: string, output: unknown) {
   if (typeof output === "string" &&
-      /(?:^|[;&|\n]\s*|\s)(?:node\s+--test|go\s+test|(?:npm(?:\s+--offline)?|pnpm|yarn)\s+(?:run\s+)?test)(?=\s|[;&|]|$)/.test(shellBody(command)) &&
+      /(?:^|[;&|\n]\s*|\s)(?:node\s+(?:--experimental-strip-types\s+)?--test|go\s+test|(?:npm(?:\s+--offline)?|pnpm|yarn)\s+(?:run\s+)?test)(?=\s|[;&|]|$)/.test(shellBody(command)) &&
       (/^(?:#|ℹ) tests \d+\r?\n(?:#|ℹ) suites \d+\r?\n(?:#|ℹ) pass \d+\r?\n(?:#|ℹ) fail \d+/m.test(output) ||
-       /^(?:ok\s+|FAIL\s+)\S+\s+[\d.]+s$/m.test(output))) return { testSummary: true };
+       /^(?:ok\s+\S+\s+\(cached\)|(?:ok|FAIL)\s+\S+\s+[\d.]+s)\r?$/m.test(output))) return { testSummary: true };
   return {};
 }
 
@@ -20,11 +20,14 @@ export function testEvidence(command: string, output: unknown) {
 export function testsExecuted(commands: Command[] | null | undefined): boolean | null {
   let unknown = !commands?.length;
   for (const { command, exitCode, testSummary } of commands ?? []) {
-    if (testSummary && exitCode != null) return true;
+    if (testSummary) {
+      if (exitCode != null) return true;
+      unknown = true;
+    }
     const line = shellBody(command);
     const cd = line.match(/^cd\s+(?:[\w./~-]+|'[^']+'|"[^"]+")\s*&&\s*/);
     const start = line.slice(cd?.[0].length ?? 0);
-    if (!/^(?:[\w./-]+\/)?(?:node\s+--test|go\s+test|(?:npm(?:\s+--offline)?|pnpm|yarn)\s+(?:run\s+)?test)(?=\s|$)/.test(start)) continue;
+    if (!/^(?:[\w./-]+\/)?(?:node\s+(?:--experimental-strip-types\s+)?--test|go\s+test|(?:npm(?:\s+--offline)?|pnpm|yarn)\s+(?:run\s+)?test)(?=\s|$)/.test(start)) continue;
     if (exitCode == null || exitCode === 126 || exitCode === 127 || (cd && exitCode !== 0)
         || /(?:^|\s)(?:-h|--help|--dry-run)(?:\s|$)|(?:^|[^&])&\s*$/.test(start)) unknown = true;
     else return true;

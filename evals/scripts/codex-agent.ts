@@ -18,6 +18,8 @@ export function parseCodexStream(ndjson: string, {
   const rawTools: Record<string, number> = {}, toolCounts: Record<string, number | null> = {
     Agent: null, Bash: null, Edit: null, Write: null, Skill: null,
   };
+  const unsupportedModel = /model is not supported when using Codex with a ChatGPT account/i;
+  let rejected = exitCode !== 0 && unsupportedModel.test(stderr);
   let response = "", failed = "", invalid = false, threadId = "", complete = false, usage = null;
   for (const [position, line] of ndjson.split(/\r?\n/).entries()) {
     if (!line.trim()) continue;
@@ -26,8 +28,10 @@ export function parseCodexStream(ndjson: string, {
     if (typeof e?.type !== "string") { invalid = true; continue; }
     if (e.type === "thread.started" && typeof e.thread_id === "string") threadId = e.thread_id;
     if (typeof e.model === "string" && (e.type === "thread.started" || e.type.startsWith("turn."))) actualModel = e.model;
-    if (e.type === "turn.failed") failed = e.error?.message || "Codex turn failed";
-    if (e.type === "error") failed = e.message || "Codex error";
+    if (e.type === "turn.failed" || e.type === "error") {
+      failed = e.type === "turn.failed" ? e.error?.message || "Codex turn failed" : e.message || "Codex error";
+      rejected ||= unsupportedModel.test(failed);
+    }
     if (e.type === "turn.completed") {
       complete = true;
       const u = e.usage;
@@ -81,7 +85,10 @@ export function parseCodexStream(ndjson: string, {
   toolCounts.Agent = started.size || null;
   response = lastMessage.trim() || response.trim();
   const mismatch = model && actualModel && actualModel !== model;
-  const detail = timedOut ? "Codex timed out" : mismatch ? "Unexpected Codex model" : failed ||
+  // A rejected model can still appear in the session as the requested model.
+  const unavailable = rejected && !complete;
+  const detail = mismatch ? "Unexpected Codex model" : unavailable ? "Codex model unsupported for this account"
+    : timedOut ? "Codex timed out" : failed ||
     (exitCode !== 0 ? stderr.trim().slice(-500) || "Codex exited " + exitCode :
       invalid || !threadId || !complete || !response || !usage ? "Missing or invalid Codex events, response or usage" : "");
   const isQuotaError = Boolean(detail && /quota|usage limit|rate limit|insufficient credits|429/i.test(detail));
@@ -92,7 +99,8 @@ export function parseCodexStream(ndjson: string, {
     reviewIds: detail ? null : review.afterEdit(),
     agentStarts: toolCounts.Agent, agentCompleted: [...started].filter(id => finished.has(id)).length || null,
     actualModel, error: detail ? sanitizeText(detail) : null,
-    errorKind: !detail ? null : mismatch ? "model_mismatch" : timedOut ? "timeout" : isQuotaError ? "quota_exceeded" : failed ? "agent_error" : "harness_error",
+    errorKind: !detail ? null : mismatch ? "model_mismatch" : unavailable ? "model_unavailable"
+      : timedOut ? "timeout" : isQuotaError ? "quota_exceeded" : failed ? "agent_error" : "harness_error",
   };
 }
 
