@@ -151,18 +151,18 @@ export const buildAgyArgs = ({ prompt, model, timeoutSec = 150, sandbox = true }
   ...(sandbox ? ["--sandbox"] : []),
 ];
 
-const runCmd = (cmd, args, cwd, timeout = 0) => new Promise((resolve) => {
+const runCmd = (cmd, args, cwd, timeout = 0, env = process.env) => new Promise((resolve) => {
   const started = Date.now();
-  execFile(cmd, args, { cwd, timeout, maxBuffer: Infinity }, (err, stdout, stderr) => {
+  execFile(cmd, args, { cwd, env, timeout, maxBuffer: Infinity }, (err, stdout, stderr) => {
     const exitCode = err ? Number(err.code) || 1 : 0;
     resolve({ exitCode, stdout, stderr: err?.syscall ? err.message : stderr, durationSeconds: (Date.now() - started) / 1000 });
   }).stdin.end();
 });
 
-export async function runAgyAgent({ prompt, model, cwd, timeoutSec = 150, sandbox = true, tracePath = null }) {
-  const res = await runCmd("agy", buildAgyArgs({ prompt, model, timeoutSec, sandbox }), cwd);
+export async function runAgyAgent({ prompt, model, cwd, timeoutSec = 150, sandbox = true, tracePath = null, agyHome }) {
+  const res = await runCmd("agy", buildAgyArgs({ prompt, model, timeoutSec, sandbox }), cwd, 0, agyHome ? { ...process.env, HOME: agyHome } : process.env);
   if (tracePath) { fs.mkdirSync(path.dirname(tracePath), { recursive: true }); fs.writeFileSync(tracePath, res.stdout, "utf8"); }
-  const parsed = parseAgyStream(res.stdout, { ...res, cwd });
+  const parsed = parseAgyStream(res.stdout, { ...res, cwd, homeDir: agyHome });
   const evidence = traceEvidence("agy", res.stdout);
   parsed.toolCounts.Agent = evidence.agentStarts;
   return { ...parsed, ...evidence };
@@ -224,6 +224,7 @@ export function scoreGraders(results, ablation) {
 }
 
 export async function runSuite(opts) {
+  const { harness = "agy", runAgent = runAgyAgent, binary = "agy", effort = null } = opts;
   const cases = fs.globSync("*/case.yaml", { cwd: opts.casesDir }).sort().map(path.dirname)
     .filter((name) => !opts.caseGlob || opts.caseGlob === "*" || path.matchesGlob(name, opts.caseGlob))
     .map((name) => ({ name, caseDir: path.join(opts.casesDir, name), parsed: parseCaseYaml(readText(path.join(opts.casesDir, name, "case.yaml"))) }));
@@ -233,7 +234,7 @@ export async function runSuite(opts) {
   const ruleFile = rulePath ? sanitizeText(path.relative(REPO_ROOT, rulePath)) : null;
 
   const targetSkills = new Set(rulePath ? [] : cases.flatMap((c) => c.parsed.plugins.map((p) => path.basename(p))));
-  const conflicts = opts.ablation === "with-without" ? findGlobalSkillConflicts(rulePath ? [path.basename(path.dirname(rulePath))] : targetSkills) : [];
+  const conflicts = harness === "agy" && opts.ablation === "with-without" ? findGlobalSkillConflicts(rulePath ? [path.basename(path.dirname(rulePath))] : targetSkills, opts.agyHome) : [];
   if (conflicts.length && !opts.allowGlobalSkills && !opts.dryRun) {
     throw new Error(`Global skill conflict contaminates 'without' arm: ${conflicts.map((c) => `${c.skill} (${c.path})`).join(", ")}. Unlink them, run in a clean environment, or pass --allow-global-skills.`);
   }
@@ -241,7 +242,7 @@ export async function runSuite(opts) {
   const arms = opts.ablation === "none" ? ["with"] : ["with", "without"];
   const totalRuns = cases.length * arms.length * opts.runs;
   if (opts.dryRun) {
-    return { dryRun: true, harness: "agy", model: opts.model, ablation: opts.ablation, cases: cases.map((c) => c.name), totalRuns, conflicts, ruleFile };
+    return { dryRun: true, harness, model: opts.model, ablation: opts.ablation, cases: cases.map((c) => c.name), totalRuns, conflicts, ruleFile };
   }
 
   const oracles = new Map(discoverOracles(opts.casesDir).map(o => [o.caseName, o]));
@@ -268,10 +269,11 @@ export async function runSuite(opts) {
     const runStarted = new Date().toISOString();
     try {
       const staged = stageWorkspace({ caseDir: c.caseDir, parsedCase: c.parsed, arm, rulePath, runRoot });
-      const execRes = await runAgyAgent({ prompt: c.parsed.execution.prompt, model: opts.model, cwd: staged.cwd, timeoutSec: opts.timeout ?? c.parsed.execution.timeoutSeconds ?? 150, sandbox: opts.sandbox, tracePath });
+      const execRes = await runAgent({ prompt: c.parsed.execution.prompt, model: opts.model, cwd: staged.cwd, timeoutSec: opts.timeout ?? c.parsed.execution.timeoutSeconds ?? 150, sandbox: opts.sandbox, tracePath, agyHome: opts.agyHome });
       const runTokens = execRes.usage?.total_tokens ?? execRes.usage?.totalTokens ?? 0;
       totalTokens += runTokens;
-      if (execRes.isQuotaError) abortReason ??= `quota_exceeded: ${execRes.error}`;
+      if (["model_mismatch", "unverified_model"].includes(execRes.errorKind)) abortReason ??= "model_mismatch";
+      else if (execRes.isQuotaError) abortReason ??= `quota_exceeded: ${execRes.error}`;
       else if (opts.maxTokens && totalTokens >= opts.maxTokens) abortReason ??= `max_tokens_reached: ${totalTokens} >= ${opts.maxTokens}`;
 
       const changedFiles = staged.before && diffWorkspace(staged.before, snapshotWorkspace(staged.cwd));
@@ -311,20 +313,20 @@ export async function runSuite(opts) {
         ...(opts.keepTemp ? { tracePath, workspacePath: staged.cwd } : {}),
         graders,
       };
-      process.stderr.write(`[${number}/${totalRuns}] ${c.name} | ${arm.padEnd(7)} #${runIndex} | ${error ? `ERR(${run.errorKind})` : passed ? "PASS" : `FAIL(${score?.toFixed(2) ?? "unknown"})`} | ${run.durationSeconds}s | tok=${runTokens}\n`);
+      process.stderr.write(`[${number}/${totalRuns}] ${c.name} | ${arm.padEnd(7)} #${runIndex} | ${error ? `ERR(${run.errorKind})` : passed == null ? "UNKNOWN" : passed ? "PASS" : `FAIL(${score?.toFixed(2) ?? "unknown"})`} | ${run.durationSeconds}s | tok=${runTokens}\n`);
       return run;
     } finally {
       if (!opts.keepTemp) fs.rmSync(runRoot, { recursive: true, force: true });
     }
   }
 
-  let agyVersion = null;
-  try { agyVersion = execFileSync("agy", ["--version"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim(); } catch {}
+  let harnessVersion = null;
+  try { harnessVersion = execFileSync(binary, ["--version"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim(); } catch {}
   return {
-    schemaVersion: "1.1", harness: "agy", harnessVersion: agyVersion, agyVersion, startedAt,
+    schemaVersion: "1.1", harness, harnessVersion, ...(harness === "agy" && { agyVersion: harnessVersion }), startedAt,
     durationSeconds: round((Date.now() - t0) / 1000, 2),
     costUsd: null, judgeCostUsd: round(totalJudgeCost), partial: Boolean(abortReason), abortReason,
-    suite: { harness: "agy", protocol: "v2", experiment: opts.noJudge ? "diagnostic" : "baseline", ablation: opts.ablation, modelOverride: opts.model, judgeModel: opts.noJudge ? null : opts.judgeModel, caseFilter: opts.caseGlob, concurrency: opts.concurrency, ruleFile, totalTokens },
+    suite: { harness, effort, protocol: "v2", experiment: opts.noJudge ? "diagnostic" : opts.experiment ?? "baseline", variant: opts.variant, ablation: opts.ablation, modelOverride: opts.model, judgeModel: opts.noJudge ? null : opts.judgeModel, caseFilter: opts.caseGlob, concurrency: opts.concurrency, ruleFile, totalTokens },
     cases: results,
   };
 }
@@ -335,17 +337,20 @@ const parsePosInt = (raw, flag) => {
   return Number(raw);
 };
 
-export async function runCli(argv = process.argv.slice(2)) {
+export async function runCli(argv = process.argv.slice(2), adapter = {}) {
+  const harness = adapter.harness ?? "agy";
   const s = (d, short) => ({ type: "string", ...(d !== undefined && { default: d }), ...(short && { short }) });
   const b = (short) => ({ type: "boolean", default: false, ...(short && { short }) });
   const { values: v } = parseArgs({ args: argv, strict: true, options: {
-    case: s("*"), "cases-dir": s(path.join(REPO_ROOT, "evals/behavior")), model: s(DEFAULT_MODEL), "judge-model": s("sonnet"),
+    case: s("*"), "cases-dir": s(path.join(REPO_ROOT, "evals/behavior")), model: s(adapter.model ?? DEFAULT_MODEL), experiment: s(adapter.experiment ?? "baseline"), "judge-model": s("sonnet"),
     runs: s("1"), ablation: s("with-without"), concurrency: s("4", "j"), timeout: s(), "max-tokens": s(), rule: s(),
     "no-sandbox": b(), "no-judge": b(), "allow-global-skills": b(), "keep-temp": b(), "output-dir": s(), json: s(), "dry-run": b(), help: b("h"),
   } });
-  if (v.help) { process.stdout.write(`${USAGE}\n`); return 0; }
+  if (v.help) { process.stdout.write(USAGE.replace("run-agy-eval.mjs", harness === "agy" ? "run-agy-eval.mjs" : "run-codex-eval.ts") + " [--experiment <id>]\n"); return 0; }
   if (v.ablation !== "with-without" && v.ablation !== "none") throw new Error(`Invalid --ablation '${v.ablation}' (expected 'with-without' or 'none')`);
+  if (harness === "codex" && (v["allow-global-skills"] || v["no-sandbox"])) throw new Error("Codex requires isolated settings");
   const payload = await runSuite({
+    ...adapter, experiment: v.experiment,
     caseGlob: v.case, casesDir: path.resolve(v["cases-dir"]), model: v.model, judgeModel: v["judge-model"],
     runs: parsePosInt(v.runs, "--runs"), ablation: v.ablation, concurrency: parsePosInt(v.concurrency, "--concurrency"),
     timeout: v.timeout !== undefined ? parsePosInt(v.timeout, "--timeout") : undefined,
@@ -355,7 +360,7 @@ export async function runCli(argv = process.argv.slice(2)) {
   });
   const text = `${JSON.stringify(payload, null, 2)}\n`;
   if (v["dry-run"]) { process.stdout.write(text); return 0; }
-  const outDir = v["output-dir"] ? path.resolve(v["output-dir"]) : path.join(REPO_ROOT, "evals/behavior/results", `${payload.startedAt.replace(/[:.]/g, "-")}-agy-${v.model}`);
+  const outDir = v["output-dir"] ? path.resolve(v["output-dir"]) : path.join(REPO_ROOT, "evals/behavior/results", `${payload.startedAt.replace(/[:.]/g, "-")}-${harness}-${v.model}`);
   const outPath = v.json ? path.resolve(v.json) : path.join(outDir, "aggregate-result.json");
   fs.mkdirSync(path.dirname(outPath), { recursive: true });
   fs.writeFileSync(outPath, text, "utf8");

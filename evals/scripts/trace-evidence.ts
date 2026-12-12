@@ -1,10 +1,21 @@
-type Command = { command: string, exitCode: number | null };
+type Command = { command: string, exitCode: number | null, testSummary?: boolean };
+
+// Compound commands can end in an unrelated command. Look for a completed
+// test runner summary before crediting a test embedded later in the script.
+export function testEvidence(command: string, output: unknown) {
+  if (typeof output === "string" &&
+      /(?:^|[;&|\n]\s*|\s)(?:node\s+--test|go\s+test|(?:npm|pnpm|yarn)\s+(?:run\s+)?test)\b/.test(command) &&
+      (/^(?:#|ℹ) tests \d+\r?\n(?:#|ℹ) suites \d+\r?\n(?:#|ℹ) pass \d+\r?\n(?:#|ℹ) fail \d+/m.test(output) ||
+       /^(?:ok\s+|FAIL\s+)\S+\s+[\d.]+s$/m.test(output))) return { testSummary: true };
+  return {};
+}
 
 // Only count a known test entry point and a matching shell result. Keep the
 // actual exit code separately: running a failing suite is still an attempt.
 export function testsExecuted(commands: Command[] | null | undefined): boolean | null {
   let unknown = !commands?.length;
-  for (const { command, exitCode } of commands ?? []) {
+  for (const { command, exitCode, testSummary } of commands ?? []) {
+    if (testSummary && exitCode != null) return true;
     const shell = command.trim().match(/^(?:\S*\/)?(?:ba|z)?sh\s+-l?c\s+(['"])([\s\S]*)\1$/);
     const line = (shell?.[2] ?? command).trim();
     const cd = line.match(/^cd\s+(?:[\w./~-]+|'[^']+'|"[^"]+")\s*&&\s*/);
@@ -41,7 +52,7 @@ export function traceEvidence(harness: string, ndjson: string) {
       if (step.tool_name === "run_command" && typeof args.CommandLine === "string") {
         const match = String(info.output ?? "").match(/^Command exited with code (-?\d+)\./);
         if (step.state === "DONE" || !commands.has(id)) commands.set(id, {
-          command: args.CommandLine, exitCode: step.state === "DONE" ? code(info.exitCode ?? info.exit_code ?? (match ? Number(match[1]) : null)) : null,
+          command: args.CommandLine, ...testEvidence(args.CommandLine, info.output), exitCode: step.state === "DONE" ? code(info.exitCode ?? info.exit_code ?? (match ? Number(match[1]) : null)) : null,
         });
       }
       if (step.tool_name === "read_file" && step.state === "DONE" && !info?.error) {
@@ -79,6 +90,7 @@ export function traceEvidence(harness: string, ndjson: string) {
           const result = blocks.length === 1 ? ev.tool_use_result : undefined;
           const cmd = commands.get(id);
           if (cmd && !call.input.run_in_background && !result?.interrupted) {
+            Object.assign(cmd, testEvidence(cmd.command, block.content));
             const explicit = code(result?.exitCode ?? result?.exit_code ?? block.exit_code);
             const match = String(block.content ?? "").match(/^Exit code (\d+)\b/);
             const successful = block.is_error === false || (block.content != null && !block.is_error);
