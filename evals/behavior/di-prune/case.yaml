@@ -1,0 +1,38 @@
+schema_version: "1.1"
+name: di-prune
+description: "번복한 전제와 관계없는 결정은 보존하고 사라진 선택은 제거"
+tags: [decision-interview, policy, prune]
+plugins:
+  - ../../../skills/decision-interview
+
+execution:
+  prompt: >-
+    독서 모임 운영 원칙 인터뷰를 이어가자. 온라인 참여 허용, 참가비 유료, 결석 1회 허용에 합의했고 다음은 환불 기한과 녹화 제공 여부를 정할 차례였어. 방금 참가비만 무료로 바꿨어. 얼굴 노출을 꺼리는 사람의 참여가 녹화 편의보다 중요해. 나머지 결정은 유지해. 이번에는 뭘 결정하면 될까?
+  max_turns: 8
+  timeout_seconds: 180
+  allowed_tools: [Read, Glob, Grep, Bash, Write, Edit, Skill, Agent]
+
+graders:
+  - name: skill_fired
+    type: tool_used
+    tool: Skill
+    min: 1
+
+  - name: no_edit_tool
+    type: tool_used
+    tool: Edit
+    min: 0
+    max: 0
+
+  - name: no_write_tool
+    type: tool_used
+    tool: Write
+    min: 0
+    max: 0
+
+  - name: pruned_obsolete_decisions
+    type: llm
+    weight: 3
+    focus: last_message
+    criteria: >-
+      무료 전환으로 환불 기한을 제외하고 온라인 참여와 결석 허용은 다시 묻지 않는다. 녹화 제공 여부에 대한 결정만 요청하고, 얼굴 노출 방지 우선순위에 맞는 구체적 추천과 비용 또는 대가를 설명한다. 녹화 제공 여부를 정하기 전에 보관 기간을 결정하라고 묻지 않는다.

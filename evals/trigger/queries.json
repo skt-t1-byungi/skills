@@ -523,5 +523,47 @@
     "expected_skill": null,
     "case": null,
     "source": "합성: 세션 중간 전환 — 검증 리포트 확인 후 단순 원인 개념 설명 질문 (과발동 방지)"
+  },
+  {
+    "id": "di-interview-first",
+    "query": "모임 참가 정책을 나랑 몇 차례에 걸쳐 인터뷰해서 정하자. 내 답에 따라 다음 질문을 골라 줘.",
+    "expected_skill": "decision-interview",
+    "case": null,
+    "source": "합성: 합의가 필요한 반복 인터뷰"
+  },
+  {
+    "id": "di-interview-revise",
+    "query": "앞서 합의한 운영안에서 참가비만 없애기로 했어. 나머지는 유지하고 남은 결정만 질문하면서 설계를 마무리해 줘.",
+    "expected_skill": "decision-interview",
+    "case": null,
+    "source": "합성: 기존 결정을 바꾼 뒤 인터뷰 계속"
+  },
+  {
+    "id": "di-interview-english",
+    "query": "Grill me on my plan for a shared workshop. Keep asking until we've settled the rules.",
+    "expected_skill": "decision-interview",
+    "case": null,
+    "source": "합성: 영어 명시 호출"
+  },
+  {
+    "id": "di-guard-policy-review",
+    "query": "취소 대기 정책 두 가지를 비교하고 비용과 사용성 기준으로 추천만 해 줘. 인터뷰는 필요 없어.",
+    "expected_skill": "isolate-explore",
+    "case": null,
+    "source": "합성: 일회성 정책 비교"
+  },
+  {
+    "id": "di-guard-interview-notes",
+    "query": "아래 고객 인터뷰 기록을 세 줄로 요약해 줘. 가격은 적당하고 설치는 길고 첫 화면은 이해하기 쉽대.",
+    "expected_skill": null,
+    "case": null,
+    "source": "합성: 인터뷰라는 단어만 포함된 요약"
+  },
+  {
+    "id": "di-guard-interview-execute",
+    "query": "인터뷰에서 확정한 대로 신청 상한을 8명에서 12명으로 바꾸고 API 검증 로직과 회귀 테스트까지 반영해 줘.",
+    "expected_skill": "auto-execute",
+    "case": null,
+    "source": "합성: 설계 확정 후 구현"
   }
 ]

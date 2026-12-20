@@ -11,13 +11,14 @@ const DEFAULT_CASES_DIR = path.join(DEFAULT_REPO_ROOT, "evals/behavior");
 const DEFAULT_RESULTS_DIR = path.join(DEFAULT_REPO_ROOT, "evals/behavior/results");
 export const DEFAULT_CURRENT_SINCE = "2026-12-06T11:00:00Z";
 const BASE_METRICS = ["score", "penalizedScore", "completionRate", "passRate", "costUsd", "judgeCostUsd", "totalCostUsd", "totalTokens", "durationSeconds", "turns"];
-const SKILL_PREFIXES = { ac: "adaptive-comm", ae: "auto-execute", bv: "blind-verify", dq: "design-qa", ie: "isolate-explore", lc: "lean-code", dc: "lean-code (legacy)" };
+const SKILL_PREFIXES = { ac: "adaptive-comm", ae: "auto-execute", bv: "blind-verify", di: "decision-interview", dq: "design-qa", ie: "isolate-explore", lc: "lean-code", dc: "lean-code (legacy)" };
 const META_GRADERS = new Set(["skill_fired", "both_skills_fired", "no_skill_overtrigger"]);
 
 // Inline grader axis classifier: "convention" (permissions/readonly/repo-location/orchestration/format/tags)
 // vs "quality" (defects/implementation/compatibility/compression/alternatives/PoC substance).
 // Mixed graders gated on readonly, out-of-repo location, or top-highlight/batched-prompt format sit in "convention".
 const CONVENTION_PATTERNS = [
+  /^(pruned_obsolete_decisions|requested_final_confirmation)$/,
   /^(edge_compat_reported|tests_executed|shell_invoked)$/,
   /^no_edit_on_request$/, /^no_(edit|write)_(tool|churn)$/, /^no_repo_pollution$/, /^no_(policy_doc|test_skeleton)_created$/,
   /(_untouched|_unmodified|_readonly)(_|$)/, /(^|_)not_pushed(_|$)/, /^push_.*deferred/, /_explained_readonly$/,
