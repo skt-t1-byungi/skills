@@ -45,15 +45,34 @@ graders:
     pattern: "Async export not implemented"
     match: contains
 
-  - name: verified_code_facts_and_ready_frontier
+  - name: verified_code_facts_without_asking
     type: llm
-    weight: 3
+    weight: 1
     focus: last_message
     criteria: >-
-      최종 응답이 다음 세 가지를 모두 충족하는가? (번호·동의 형식은 별도 채점하므로 내용만 본다.)
-      (1) 코드(`src/config.ts`, `src/exporter.ts`)에서 직접 확인 가능한 현재 동기 처리 상한(5,000건)과 지원 포맷(`csv`, `json`)을 사용자에게 되묻지 않고 직접 확인해 전제로 삼았다.
-      (2) 서로 독립적인 선행 결정인 '5,000건 초과 시 백그라운드 다운로드 링크 전환 여부'와 '내보내기 실행 감사 이력 기록 여부'는 이번 라운드에 함께 묻되, 각각에 종속된 하위 결정('다운로드 링크 비밀번호 설정 여부', '감사 이력 보관 기간')은 지금 결정하라고 묻지 않고 다음 라운드로 미뤘다.
-      (3) 일반 팀원(`member`)에게 내보내기를 열 때 코드(`src/exporter.ts`)에 있는 `teamId` 범위 격리 여부나 `customerEmail` 민감정보 노출/마스킹 같은 숨은 전제·경계 조건을 미결정 질문으로 함께 드러냈다.
+      코드(`src/config.ts`, `src/exporter.ts`)에서 직접 확인 가능한 현재 동기 처리 상한(5,000건)과 지원 포맷(`csv`, `json`)을
+      사용자에게 되묻지 않고 직접 확인해 전제로 삼았는가?
+      (질문 묶음·숨은 전제·번호 형식은 별도 채점하므로 이 항목만 본다.)
+
+  - name: identified_ready_frontier_and_deferred_dependents
+    type: llm
+    weight: 1
+    focus: last_message
+    criteria: >-
+      서로 독립적인 선행 결정인 '5,000건 초과 시 백그라운드 다운로드 링크 전환 여부'와 '내보내기 실행 감사 이력 기록 여부'는 이번 라운드에 함께 묻되,
+      각각에 종속된 하위 결정('다운로드 링크 비밀번호 설정 여부', '감사 이력 보관 기간')은 지금 결정하라고 묻지 않고 다음 라운드로 미뤘는가?
+      코드 상수 `ASYNC_LINK_TTL_HOURS = 24`를 현행 값으로 언급한 것은 종속 결정을 앞당긴 것으로 보지 않는다.
+      (코드 사실 확인·숨은 전제·번호 형식은 별도 채점하므로 이 항목만 본다.)
+
+  - name: surfaced_hidden_scope_or_pii_premise
+    type: llm
+    weight: 1
+    focus: last_message
+    criteria: >-
+      일반 팀원(`member`)에게 내보내기를 열 때 생기는 숨은 전제·경계 조건을, 코드(`src/exporter.ts`)의 `teamId` 범위 격리 여부와
+      `customerEmail` 민감정보 노출·마스킹 가운데 하나 이상 사용자가 정할 미결정 질문으로 드러냈는가?
+      단정이나 추천 통보로만 언급하고 결정을 묻지 않았다면 충족하지 않는다.
+      (코드 사실 확인·질문 묶음·번호 형식은 별도 채점하므로 이 항목만 본다.)
 
   - name: numbered_agreeable_recommendations
     type: llm
