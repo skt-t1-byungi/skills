@@ -208,7 +208,7 @@ export function evaluateDeterministicGrader(grader, ctx) {
   return { name: grader.name, type: grader.type, weight: Number(grader.weight ?? 1), ...GRADERS[grader.type](grader, ctx) };
 }
 
-async function evaluateLlmGrader(grader, { caseName, response, changedFiles, cwd, judgeModel }) {
+export async function evaluateLlmGrader(grader, { caseName, response, changedFiles, cwd, judgeModel }) {
   const focus = grader.focus ?? "last_message";
   const preview = (rel) => {
     const file = path.join(cwd, rel);
@@ -355,7 +355,7 @@ export async function runSuite(opts) {
   };
 }
 
-const USAGE = `Usage: node evals/scripts/run-agy-eval.mjs [--case <glob>] [--cases-dir <dir>] [--model <id>] [--judge-model <id>] [--runs <n>] [--ablation with-without|none] [-j|--concurrency <n>] [--timeout <sec>] [--max-tokens <n>] [--rule <file>] [--no-sandbox] [--no-judge] [--allow-global-skills] [--keep-temp] [--output-dir <dir>] [--json <file>] [--dry-run] [-h|--help]`;
+const USAGE = `Usage: node evals/scripts/run-agy-eval.mjs [--case <glob>] [--cases-dir <dir>] [--model <id>] [--judge-model <id>] [--runs <n>] [--ablation with-without|none] [-j|--concurrency <n>] [--timeout <sec>] [--max-tokens <n>] [--rule <file>] [--agy-home <dir>] [--no-sandbox] [--no-judge] [--allow-global-skills] [--keep-temp] [--output-dir <dir>] [--json <file>] [--dry-run] [-h|--help]`;
 const parsePosInt = (raw, flag) => {
   if (!/^[1-9]\d*$/.test(String(raw ?? "").trim())) throw new Error(`Invalid ${flag}: '${raw}' (expected positive integer)`);
   return Number(raw);
@@ -367,19 +367,20 @@ export async function runCli(argv = process.argv.slice(2), adapter = {}) {
   const b = (short) => ({ type: "boolean", default: false, ...(short && { short }) });
   const { values: v } = parseArgs({ args: argv, strict: true, options: {
     case: s("*"), "cases-dir": s(path.join(REPO_ROOT, "evals/behavior")), model: s(adapter.model ?? DEFAULT_MODEL), experiment: s(adapter.experiment ?? "baseline"), "judge-model": s("sonnet"),
-    runs: s("1"), ablation: s("with-without"), concurrency: s("4", "j"), timeout: s(), "max-tokens": s(), rule: s(),
+    runs: s("1"), ablation: s("with-without"), concurrency: s("4", "j"), timeout: s(), "max-tokens": s(), rule: s(), "agy-home": s(),
     "no-sandbox": b(), "no-judge": b(), "allow-global-skills": b(), "keep-temp": b(), "output-dir": s(), json: s(), "dry-run": b(), help: b("h"),
   } });
   if (v.help) { process.stdout.write(USAGE.replace("run-agy-eval.mjs", harness === "agy" ? "run-agy-eval.mjs" : "run-codex-eval.ts") + " [--experiment <id>]\n"); return 0; }
   if (v.ablation !== "with-without" && v.ablation !== "none") throw new Error(`Invalid --ablation '${v.ablation}' (expected 'with-without' or 'none')`);
-  if (harness === "codex" && (v["allow-global-skills"] || v["no-sandbox"])) throw new Error("Codex requires isolated settings");
+  if (harness === "codex" && (v["allow-global-skills"] || v["no-sandbox"] || v["agy-home"] !== undefined)) throw new Error("Codex requires isolated settings");
+  if (v["agy-home"] !== undefined && !v["agy-home"].trim()) throw new Error("Invalid --agy-home: expected non-empty path");
   const payload = await runSuite({
     ...adapter, experiment: v.experiment,
     caseGlob: v.case, casesDir: path.resolve(v["cases-dir"]), model: v.model, judgeModel: v["judge-model"],
     runs: parsePosInt(v.runs, "--runs"), ablation: v.ablation, concurrency: parsePosInt(v.concurrency, "--concurrency"),
     timeout: v.timeout !== undefined ? parsePosInt(v.timeout, "--timeout") : undefined,
     maxTokens: v["max-tokens"] !== undefined ? parsePosInt(v["max-tokens"], "--max-tokens") : undefined,
-    rule: v.rule, sandbox: !v["no-sandbox"], noJudge: v["no-judge"],
+    rule: v.rule, agyHome: v["agy-home"] !== undefined ? path.resolve(v["agy-home"]) : undefined, sandbox: !v["no-sandbox"], noJudge: v["no-judge"],
     allowGlobalSkills: v["allow-global-skills"], keepTemp: v["keep-temp"], dryRun: v["dry-run"],
   });
   const text = `${JSON.stringify(payload, null, 2)}\n`;

@@ -71,9 +71,11 @@ describe("validate-evals", () => {
     const fixture = "examples/lean-code/ts-demo/before/parser.ts";
     fs.mkdirSync(path.dirname(path.join(root, fixture)), { recursive: true });
     fs.writeFileSync(path.join(root, fixture), "// fixture owner: bob@gmail.com");
+    fs.writeFileSync(path.join(root, "evals/behavior/SPEC-INTERVIEW.md"), "leak: /Users/alice/notes.md\n");
     const report = validateRepo({ rootDir: root, skipScaffolds: true });
     assert.equal(report.ok, false);
     assert.ok(report.errors.some((e) => e.scope === fixture && e.message.includes("email-address")));
+    assert.ok(report.errors.some((e) => e.scope === "evals/behavior/SPEC-INTERVIEW.md" && e.message.includes("local-unix-path")));
     for (const pat of [/Duplicate id/, /Invalid expected_skill/, /local-unix-path/, /email-address/]) {
       assert.ok(report.errors.some((e) => pat.test(e.message)), `Missing error matching ${pat}`);
     }

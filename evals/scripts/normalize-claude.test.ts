@@ -176,3 +176,32 @@ test("time-dependent inputs use only the original workspace diff", t => {
   assert.equal(recorded.passed, true);
   assert.deepEqual(recorded.violations, []);
 });
+
+test("rebuilds an empty baseline for scaffoldless readonly cases to catch shell file creation", t => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "native-empty-ro-"));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const casesDir = path.join(root, "cases"), caseName = "si-empty-ro";
+  fs.mkdirSync(path.join(casesDir, caseName), { recursive: true });
+  fs.writeFileSync(
+    path.join(casesDir, caseName, "case.yaml"),
+    `schema_version: "1.1"\nname: ${caseName}\nplugins:\n  - ../../../skills/spec-interview\ngraders:\n  - name: no_write_tool\n    type: tool_used\n    tool: Write\n    max: 0\n  - name: requested_final_confirmation\n    type: llm\n    criteria: ok\n`,
+  );
+  const cwd = path.join(root, "cwd"), tracePath = path.join(root, "out", "trace.jsonl");
+  fs.mkdirSync(cwd, { recursive: true });
+  fs.mkdirSync(path.dirname(tracePath), { recursive: true });
+  fs.writeFileSync(tracePath, trace);
+  const graders = [
+    { name: "no_write_tool", passed: true },
+    { name: "requested_final_confirmation", passed: true },
+  ];
+  const runNorm = () => normalizeClaude({
+    claudeVersion: "local", suite: {},
+    cases: [{ name: caseName, arms: { with: [{ tracePath, graders }] } }],
+  }, "fixture", casesDir).cases[0].arms.with[0];
+  assert.equal(runNorm().passed, true);
+  fs.writeFileSync(path.join(cwd, "notes.md"), "unsolicited");
+  const mutated = runNorm();
+  assert.deepEqual(mutated.changedFiles?.added, ["notes.md"]);
+  assert.deepEqual(mutated.violations, ["workspace_changed"]);
+  assert.equal(mutated.passed, false);
+});

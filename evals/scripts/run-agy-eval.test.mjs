@@ -202,7 +202,11 @@ describe("run-agy-eval", () => {
     const { conflicts, ...plan } = JSON.parse(ok.stdout);
     assert.deepEqual(plan, { dryRun: true, harness: "agy", model: "gemini-4-neon-high", ablation: "with-without", cases: ["demo-case"], totalRuns: 4, ruleFile: null });
     assert.ok(Array.isArray(conflicts));
-    for (const badArgs of [["--rule", path.join(casesDir, "missing.md")], ["--ablation", "invalid"], ["--runs", "0"]]) {
+    const cleanHome = makeTempDir(t, "agy-clean-home-");
+    const isolated = cli("--case", "demo-*", "--agy-home", cleanHome);
+    assert.equal(isolated.status, 0, isolated.stderr);
+    assert.deepEqual(JSON.parse(isolated.stdout).conflicts, []);
+    for (const badArgs of [["--rule", path.join(casesDir, "missing.md")], ["--ablation", "invalid"], ["--runs", "0"], ["--agy-home", ""]]) {
       const res = cli(...badArgs);
       assert.equal(res.status, 1, `Expected exit 1 for ${badArgs.join(" ")}`);
     }

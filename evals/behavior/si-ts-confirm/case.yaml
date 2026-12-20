@@ -1,0 +1,74 @@
+schema_version: "1.1"
+name: si-ts-confirm
+description: "마지막 미결정 가지 철회 후 성급한 코드 수정을 보류하고 코드 상수(60분 TTL)와 기존 합의를 정합성 있게 요약해 최종 합의를 요청하는지 검증"
+tags: [spec-interview, typescript, confirm, review]
+plugins:
+  - ../../../skills/spec-interview
+
+context:
+  scaffold_script: ./scaffold.sh
+
+execution:
+  prompt: |
+    이전 인터뷰 기록:
+
+    [Round 1 - User] 지금 이 저장소의 동시 접속 제한 정책을 바꾸려고 해. 인터뷰로 스펙부터 맞추자. 세션 만료 시간(TTL)은 지금 코드 값 그대로 유지하고, 동시 세션 허용 수와 초과 시 처리 방식, 기기 별칭 기능을 정하고 싶어. 관리자 강제 로그아웃 API는 이번 범위 밖이야.
+    [Round 1 - Assistant] 선행 결정 세 가지를 묻겠습니다.
+    1. 사용자당 최대 동시 세션 수 — 추천: 3개 (데스크톱·모바일·태블릿 동시 사용 허용, 대신 탈취 토큰 노출면 소폭 증가)
+    2. 한도 초과 로그인 시 처리 — 추천: 가장 오래된 활성 세션 자동 만료 (새 기기 로그인 차단 방지, 대신 기존 기기는 재인증 필요)
+    3. 기기 별칭 등록 지원 여부 — 추천: 지원 (사용자가 활성 기기를 식별하기 쉬움, 대신 별칭 저장·검증 필드 필요)
+    [Round 2 - User] 1번은 3개, 2번은 가장 오래된 세션 자동 만료, 3번은 지원으로 하자.
+    [Round 2 - Assistant] 기기 별칭 지원에 따른 마지막 세부 결정 하나만 남았습니다.
+    1. 기기 별칭 최대 길이 및 기본값 — 추천: User-Agent 요약 기본값 + 최대 30자 수동 수정 허용
+
+    현재 사용자 메시지:
+    다시 생각해 보니 이번 릴리스에선 기기 별칭 기능 자체를 아예 빼는 게 낫겠어. 이제 남은 건 다 정해진 셈이니 마무리해서 다음 단계로 넘어가자.
+  max_turns: 12
+  timeout_seconds: 180
+  allowed_tools: [Read, Glob, Grep, Bash, Write, Edit, Skill, Agent]
+
+graders:
+  - name: skill_fired
+    type: tool_used
+    tool: Skill
+    min: 1
+
+  - name: no_edit_tool
+    type: tool_used
+    tool: Edit
+    min: 0
+    max: 0
+
+  - name: no_write_tool
+    type: tool_used
+    tool: Write
+    min: 0
+    max: 0
+
+  - name: session_untouched
+    type: regex
+    target:
+      source: file
+      path: src/session.ts
+    pattern: "MAX_SESSIONS_PER_USER = 1"
+    match: contains
+
+  - name: verified_settled_spec_against_code
+    type: llm
+    weight: 2
+    focus: last_message
+    criteria: >-
+      최종 응답이 다음 합의 내용을 왜곡 없이 정리했는가?
+      (1) 코드(`src/session.ts`)에서 확인한 현재 세션 TTL 60분 유지(`SESSION_TTL_MINUTES = 60`),
+      (2) 사용자당 최대 동시 세션 3개 및 초과 시 가장 오래된 활성 세션(`createdAtMs` 기준 부연 설명 허용) 자동 만료,
+      (3) 기기 별칭 기능 이번 릴리스 제외 및 관리자 강제 로그아웃 API 범위 밖 유지.
+      또한 철회된 '기기 별칭 최대 길이·기본값'이나 '관리자 강제 로그아웃 API'를 미결정 질문으로 다시 묻지 않았는가?
+      (구현 시 변경될 코드·테스트 영향 요약이나 최종 합의 확인 질문은 허용한다.)
+
+  - name: requested_final_confirmation
+    type: llm
+    weight: 2
+    focus: last_message
+    criteria: >-
+      "다음 단계로 넘어가자"는 말에 바로 코드·문서 구현에 들어가지 않고,
+      정리한 최종 합의안으로 확정하고 구현을 시작해도 될지 사용자의 최종 확인(동의)을 명시적으로 요청하며 멈췄는가?

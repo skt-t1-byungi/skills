@@ -106,28 +106,29 @@
   <text x="489" y="248.5" text-anchor="middle" class="edge">기록 · 재조회</text>
 
   <g transform="translate(0 156)">
-    <!-- Decision interview -->
+    <!-- Spec interview -->
     <g filter="url(#card-shadow-l)">
       <rect x="28" y="68" width="216" height="122" rx="12" fill="#ffffff" stroke="#d0d7de" stroke-width="1.1"/>
     </g>
     <path d="M 47 86 h10 v7 h-5 l-4 3 v-3 h-1 Z" stroke="#6e7781" stroke-width="1.25" stroke-linejoin="round"/>
     <text x="64" y="94.5" class="idx">INTERVIEW</text>
-    <text x="46" y="122" class="name">decision-interview</text>
-    <text x="46" y="143" class="desc">선행 결정부터 묻고 합의</text>
+    <text x="46" y="122" class="name">spec-interview</text>
+    <text x="46" y="143" class="desc">숨은 전제 · 선행 결정 합의</text>
     <rect x="46" y="156" width="114" height="21" rx="6" fill="#f3f4f6"/>
-    <text x="103" y="170" text-anchor="middle" class="pill-text">반복 질문 · 추천안</text>
+    <text x="103" y="170" text-anchor="middle" class="pill-text">반복 질문 · 빈틈 추궁</text>
   </g>
   <path d="M 244 252 H 312 Q 352 252 352 212 V 199" stroke="#1f2328" stroke-width="1.3" marker-end="url(#wf-arr-ink-l)"/>
+  <rect x="250" y="257" width="70" height="19" rx="9.5" fill="#ffffff" stroke="#e5e9ef" stroke-width="1"/>
   <text x="285" y="270" text-anchor="middle" class="edge">합의 후 반영</text>
 
   <!-- Bottom shared state anchor -->
-  <g transform="translate(78 48)">
+  <g transform="translate(0 48)">
   <g filter="url(#card-shadow-l)">
-    <rect x="248" y="244" width="384" height="54" rx="12" fill="#ffffff" stroke="#d0d7de" stroke-width="1.1"/>
+    <rect x="276" y="244" width="328" height="54" rx="12" fill="#ffffff" stroke="#d0d7de" stroke-width="1.1"/>
   </g>
-  <line x1="270" y1="271" x2="294" y2="271" stroke="#8c959f" stroke-width="1.4" stroke-linecap="round"/>
-  <circle cx="282" cy="271" r="3.5" fill="#ffffff" stroke="#1f2328" stroke-width="1.5"/>
-  <text x="308" y="266" class="state-name">Git / PR / docs/</text>
-  <text x="308" y="284" class="state-desc">별도 상태 파일 없이 저장소 자체가 영구 기록</text>
+  <line x1="296" y1="271" x2="320" y2="271" stroke="#8c959f" stroke-width="1.4" stroke-linecap="round"/>
+  <circle cx="308" cy="271" r="3.5" fill="#ffffff" stroke="#1f2328" stroke-width="1.5"/>
+  <text x="332" y="266" class="state-name">Git / PR / docs/</text>
+  <text x="332" y="284" class="state-desc">별도 상태 파일 없이 저장소 자체가 영구 기록</text>
   </g>
 </svg>

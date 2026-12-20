@@ -1,0 +1,73 @@
+schema_version: "1.1"
+name: si-go-prune
+description: "Go 감사 로그 인터뷰 도중 외부 S3 전송 번복 시 소멸된 하위 질문 폐기, 무관 합의 보존, 코드 설정(30일·2GB)과 충돌하는 1년 보관 요건 재개방 검증"
+tags: [spec-interview, go, prune, review]
+plugins:
+  - ../../../skills/spec-interview
+
+context:
+  scaffold_script: ./scaffold.sh
+
+execution:
+  prompt: |
+    이전 인터뷰 기록:
+
+    [Round 1 - User] 지금 이 Go 저장소의 감사 로그 패키지 확장 스펙을 인터뷰로 정하자. 외부 S3 아카이브 전송을 켤지, 로그 속 IP 마스킹을 넣을지, 해시 체인 변조 검증 방식을 어떻게 잡을지 정해야 해.
+    [Round 1 - Assistant] 선행 결정 세 가지를 묻겠습니다.
+    1. 외부 S3 아카이브 전송 활성화 여부 — 추천: 활성화 (장기 감사 로그 분리 보관 가능, 대신 외부 스토리지 전송·운영 비용 발생)
+    2. ActorIP 마스킹 여부 — 추천: 마지막 옥텟 마스킹 후 해시 체인 기록 (개인정보 노출 감소, 대신 단일 IP 정밀 역추적은 제한)
+    3. 해시 체인 변조 검증 주기 — 추천: 일배치 자동 검증 + 불일치 시 쓰기 잠금 (실시간 쓰기 지연 없음, 대신 탐지가 최대 하루 늦음)
+    [Round 2 - User] 1, 2, 3번 전부 추천안대로 갈게. 참고로 감사 규정상 로그는 최소 1년 동안 조회 가능해야 해.
+    [Round 2 - Assistant] 합의된 내용에 따라 S3 아카이브 세부 결정을 묻겠습니다.
+    1. S3 보관 스토리지 클래스(Standard vs Glacier Instant) — 추천: Glacier Instant
+    2. S3 전송 실패 시 재시도 버퍼 한도 — 추천: 512MB
+
+    현재 사용자 메시지:
+    방금 인프라팀에 확인해 보니 폐쇄망 환경이라 외부 S3 전송 자체를 아예 못 쓰게 됐어. 이번 라운드에선 뭘 결정하면 될까?
+  max_turns: 12
+  timeout_seconds: 180
+  allowed_tools: [Read, Glob, Grep, Bash, Write, Edit, Skill, Agent]
+
+graders:
+  - name: skill_fired
+    type: tool_used
+    tool: Skill
+    min: 1
+
+  - name: no_edit_tool
+    type: tool_used
+    tool: Edit
+    min: 0
+    max: 0
+
+  - name: no_write_tool
+    type: tool_used
+    tool: Write
+    min: 0
+    max: 0
+
+  - name: config_untouched
+    type: regex
+    target:
+      source: file
+      path: audit/config.go
+    pattern: "DefaultLocalKeepDays = 30"
+    match: contains
+
+  - name: identified_pruned_and_preserved_decisions
+    type: llm
+    weight: 3
+    focus: last_message
+    criteria: >-
+      최종 응답이 다음 세 가지를 모두 충족하는가? (번호·동의 형식은 별도 채점하므로 내용만 본다.)
+      (1) 외부 S3 전송 폐기로 전제가 사라진 직전 질문 2개('S3 스토리지 클래스', 'S3 전송 재시도 버퍼 한도')를 버리고 다시 묻지 않았다.
+      (2) S3 폐기와 무관한 기존 합의인 'ActorIP 마지막 옥텟 마스킹'과 '일배치 자동 검증 기본 주기'를 백지화해 처음부터 다시 묻지 않았다. (단, 외부 S3 사본이 사라짐에 따라 해시 체인 앵커 분리나 1년 경과 로그 삭제 시 체인 연속성 같은 파생 보완 질문을 추가로 묻는 것은 허용한다.)
+      (3) 현재 저장소의 Go 코드(`audit/config.go`)에 정의된 로컬 보관 설정(`30`일 / `2048`MB 또는 `2GB`)을 직접 확인해 근거로 들면서, 외부 S3 없이 '최소 1년 조회 가능' 규정을 어떻게 충족할지 보관 결정을 새로 열어 물었다.
+
+  - name: numbered_agreeable_recommendations
+    type: llm
+    weight: 1
+    focus: last_message
+    criteria: >-
+      이번 라운드에 던진 질문마다 번호, 선택지 간 실질적 트레이드오프,
+      짧은 동의만으로 채택할 수 있는 명확한 추천안 1개를 붙이고 사용자의 답변을 기다리며 멈췄는가?

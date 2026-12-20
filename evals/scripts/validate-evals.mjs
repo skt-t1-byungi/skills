@@ -7,7 +7,7 @@ import { parseArgs } from "node:util";
 import YAML from "yaml";
 
 const DEFAULT_REPO_ROOT = path.resolve(import.meta.dirname, "../..");
-const WORKFLOW_SKILLS = new Set(["auto-execute", "blind-verify", "decision-interview", "isolate-explore"]);
+const WORKFLOW_SKILLS = new Set(["auto-execute", "blind-verify", "isolate-explore", "spec-interview"]);
 const WORKFLOW_REF_RE = new RegExp(`(?<![A-Za-z0-9_-])(${[...WORKFLOW_SKILLS].join("|")})(?![A-Za-z0-9_-])`, "g");
 const GUARD_NAME_RE = /(?:untouched|unmodified|intact|not_pushed|readonly|unchanged|preserved|no_edit)/i;
 const QUOTE_FRAGILE_IMPORT_RE = /\bfrom(?:\\s[+*?]?|\s)+(?:"|')/;
@@ -138,8 +138,9 @@ export function validateRepo({ rootDir = DEFAULT_REPO_ROOT, skipScaffolds = fals
   // 3. Behavior cases
   const behaviorDir = path.join(rootDir, "evals/behavior");
   if (fs.existsSync(behaviorDir)) {
-    const bench = path.join(behaviorDir, "BENCHMARK.md");
-    if (fs.existsSync(bench)) checkLeaks("evals/behavior/BENCHMARK.md", readText(bench));
+    for (const md of fs.globSync("*.md", { cwd: behaviorDir }).sort()) {
+      checkLeaks(`evals/behavior/${md}`, readText(path.join(behaviorDir, md)));
+    }
     const caseFiles = fs.globSync("*/case.yaml", { cwd: behaviorDir }).sort();
     stats.behavior.cases = caseFiles.length;
     for (const relYaml of caseFiles) {

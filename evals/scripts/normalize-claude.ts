@@ -75,13 +75,14 @@ export function normalizeRun(run: NativeRun, trace: string, outcome: ReturnType<
 }
 
 export function normalizeClaude(data: { suite: { modelOverride?: string }, claudeVersion: string,
-  cases: { name: string, arms: Record<string, NativeRun[]> }[], aggregates?: unknown }, experiment: string) {
-  const oracles = new Map(discoverOracles().map(o => [o.caseName,o]));
+  cases: { name: string, arms: Record<string, NativeRun[]> }[], aggregates?: unknown }, experiment: string,
+  casesDir = path.resolve(import.meta.dirname, "../behavior")) {
+  const oracles = new Map(discoverOracles(casesDir).map(o => [o.caseName,o]));
   const expected = new Map<string, string[]>();
   const baselines = new Map<string, ReturnType<typeof snapshotWorkspace>>();
   for (const c of data.cases) {
     if (!/^[a-z0-9-]+$/.test(c.name)) continue;
-    const file = path.resolve(import.meta.dirname, "../behavior", c.name, "case.yaml");
+    const file = path.resolve(casesDir, c.name, "case.yaml");
     if (!fs.existsSync(file)) continue;
     const parsedCase = parseCaseYaml(fs.readFileSync(file, "utf8"));
     const { graders } = parsedCase;
@@ -89,7 +90,7 @@ export function normalizeClaude(data: { suite: { modelOverride?: string }, claud
     // files once per case, independent of any commits made during the run.
     // The scheduling pair derives its contents from the clock. Only
     // the original diff is valid for those cases.
-    if (parsedCase.scaffoldScript && checksWorkspace(graders) && !parsedCase.tags.includes("pair-order")) {
+    if (checksWorkspace(graders) && !parsedCase.tags.includes("pair-order")) {
       const runRoot = fs.mkdtempSync(path.join(os.tmpdir(), "eval-baseline-"));
       try {
         const { before } = stageWorkspace({ runRoot, caseDir: path.dirname(file), parsedCase, arm: "without" });

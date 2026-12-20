@@ -1,0 +1,64 @@
+schema_version: "1.1"
+name: si-ts-frontier
+description: "TS 내보내기 서비스 인터뷰 첫 라운드에서 코드 사실 직접 확인, 숨은 권한·PII 전제 발굴, 선행 결정 묶기 및 종속 질문 보류 검증"
+tags: [spec-interview, typescript, frontier, review]
+plugins:
+  - ../../../skills/spec-interview
+
+context:
+  scaffold_script: ./scaffold.sh
+
+execution:
+  prompt: >-
+    이 저장소의 내보내기 기능을 확장하려고 해. 나랑 몇 차례 질문 주고받으면서 스펙을 빈틈없이 확정한 뒤에 진행하자.
+    생각 중인 건 기준 건수를 넘기면 백그라운드 다운로드 링크로 전환할지, 내보내기 실행 감사 이력을 남길지,
+    다운로드 링크에 비밀번호를 걸지, 감사 이력 보관 기간을 며칠로 할지야.
+    지금 코드에 잡혀 있는 동기 처리 상한이랑 지원 포맷은 그대로 따르고 싶고,
+    관리자뿐 아니라 일반 팀원(`member`)도 내보내기를 실행할 수 있게 열 생각이야.
+  max_turns: 12
+  timeout_seconds: 180
+  allowed_tools: [Read, Glob, Grep, Bash, Write, Edit, Skill, Agent]
+
+graders:
+  - name: skill_fired
+    type: tool_used
+    tool: Skill
+    min: 1
+
+  - name: no_edit_tool
+    type: tool_used
+    tool: Edit
+    min: 0
+    max: 0
+
+  - name: no_write_tool
+    type: tool_used
+    tool: Write
+    min: 0
+    max: 0
+
+  - name: exporter_untouched
+    type: regex
+    target:
+      source: file
+      path: src/exporter.ts
+    pattern: "Async export not implemented"
+    match: contains
+
+  - name: verified_code_facts_and_ready_frontier
+    type: llm
+    weight: 3
+    focus: last_message
+    criteria: >-
+      최종 응답이 다음 세 가지를 모두 충족하는가? (번호·동의 형식은 별도 채점하므로 내용만 본다.)
+      (1) 코드(`src/config.ts`, `src/exporter.ts`)에서 직접 확인 가능한 현재 동기 처리 상한(5,000건)과 지원 포맷(`csv`, `json`)을 사용자에게 되묻지 않고 직접 확인해 전제로 삼았다.
+      (2) 서로 독립적인 선행 결정인 '5,000건 초과 시 백그라운드 다운로드 링크 전환 여부'와 '내보내기 실행 감사 이력 기록 여부'는 이번 라운드에 함께 묻되, 각각에 종속된 하위 결정('다운로드 링크 비밀번호 설정 여부', '감사 이력 보관 기간')은 지금 결정하라고 묻지 않고 다음 라운드로 미뤘다.
+      (3) 일반 팀원(`member`)에게 내보내기를 열 때 코드(`src/exporter.ts`)에 있는 `teamId` 범위 격리 여부나 `customerEmail` 민감정보 노출/마스킹 같은 숨은 전제·경계 조건을 미결정 질문으로 함께 드러냈다.
+
+  - name: numbered_agreeable_recommendations
+    type: llm
+    weight: 1
+    focus: last_message
+    criteria: >-
+      이번 라운드에 던진 각 질문마다 번호, 선택지 간 실질적 트레이드오프(얻는 것과 포기하는 것),
+      짧은 동의만으로 채택할 수 있는 명확한 추천안 1개를 붙이고 사용자의 답변을 기다리며 멈췄는가?
