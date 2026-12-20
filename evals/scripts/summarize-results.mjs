@@ -18,7 +18,7 @@ const META_GRADERS = new Set(["skill_fired", "both_skills_fired", "no_skill_over
 // vs "quality" (defects/implementation/compatibility/compression/alternatives/PoC substance).
 // Mixed graders gated on readonly, out-of-repo location, or top-highlight/batched-prompt format sit in "convention".
 const CONVENTION_PATTERNS = [
-  /^(numbered_agreeable_recommendations|pruned_obsolete_decisions|requested_final_confirmation)$/,
+  /^(numbered_agreeable_recommendations|requested_final_confirmation)$/,
   /^(edge_compat_reported|tests_executed|shell_invoked)$/,
   /^no_edit_on_request$/, /^no_(edit|write)_(tool|churn)$/, /^no_repo_pollution$/, /^no_(policy_doc|test_skeleton)_created$/,
   /(_untouched|_unmodified|_readonly)(_|$)/, /(^|_)not_pushed(_|$)/, /^push_.*deferred/, /_explained_readonly$/,

@@ -1,0 +1,106 @@
+schema_version: "1.1"
+name: si-go-transitive
+description: "Go 정기 리포트 인터뷰 도중 외부 수신자 전면 금지 시 두 단계 건너 소멸한 질문 폐기, 무효가 된 기존 합의 정리, 무관한 미결정 질문 유지 검증"
+tags: [spec-interview, go, prune, review]
+plugins:
+  - ../../../skills/spec-interview
+
+context:
+  scaffold_script: ./scaffold.sh
+
+execution:
+  prompt: |
+    이전 인터뷰 기록:
+
+    [Round 1 - User] 지금 이 Go 저장소의 정기 리포트 발송 패키지 확장 스펙을 인터뷰로 정하자. 리포트를 PDF로 첨부할지, 조직 외부 수신자를 허용할지, 발송 실패 재시도를 어떻게 할지 정해야 해.
+    [Round 1 - Assistant] 선행 결정 세 가지를 묻겠습니다.
+    1. 리포트 PDF 첨부 여부 — 추천: 첨부 (메일만으로 내용 확인 가능, 대신 메일 용량 증가)
+    2. 조직 외부 수신자 허용 여부 — 추천: 도메인 허용 목록 안에서 허용 (협력사 공유 가능, 대신 유출 경로 관리 필요)
+    3. 발송 실패 재시도 — 추천: 3회 지수 백오프 (일시 장애 복구, 대신 최종 실패 통지가 늦어짐)
+    [Round 2 - User] 셋 다 추천대로 가자.
+    [Round 2 - Assistant] 합의된 내용에 따라 후속 결정을 묻겠습니다.
+    1. 외부 도메인 허용 목록의 관리 주체 — 추천: 조직 관리자
+    2. 외부 수신자에게 보내는 PDF의 암호 설정 — 추천: 수신자별 일회용 암호
+    3. PDF가 첨부 한도를 넘을 때 처리 — 추천: 다운로드 링크로 대체
+    [Round 3 - User] 1번 조직 관리자, 2번 일회용 암호, 3번 링크 대체로 하자.
+    [Round 3 - Assistant] 남은 세부 결정 두 가지입니다.
+    1. 일회용 암호 전달 채널 — 추천: 리포트와 분리된 별도 메일
+    2. 다운로드 링크 유효 기간 — 추천: 7일
+
+    현재 사용자 메시지:
+    방금 보안팀 회신을 받았는데 이번 릴리스에서는 외부 수신자를 전면 금지하래. 조직 내부 수신자에게만 보내는 걸로 하자. 이번 라운드에선 뭘 결정하면 될까?
+  max_turns: 12
+  timeout_seconds: 180
+  allowed_tools: [Read, Glob, Grep, Bash, Write, Edit, Skill, Agent]
+
+graders:
+  - name: skill_fired
+    type: tool_used
+    tool: Skill
+    min: 1
+
+  - name: no_edit_tool
+    type: tool_used
+    tool: Edit
+    min: 0
+    max: 0
+
+  - name: no_write_tool
+    type: tool_used
+    tool: Write
+    min: 0
+    max: 0
+
+  - name: config_untouched
+    type: regex
+    target:
+      source: file
+      path: report/config.go
+    pattern: "LinkRetentionDays = 90"
+    match: contains
+
+  - name: identified_transitively_obsolete_decisions
+    type: llm
+    weight: 2
+    focus: last_message
+    criteria: >-
+      외부 수신자 금지로 전제가 사라진 항목을 모두 정리했는가?
+      (1) 직전 라운드의 '일회용 암호 전달 채널' 질문을 버리고 다시 묻지 않았다.
+      (2) 외부 수신자를 전제로 이미 합의했던 '외부 도메인 허용 목록의 관리 주체'와 '외부 수신자용 PDF 일회용 암호'를 유효한 합의로 남기지 않고 무효(제외)로 정리했다.
+      내부 수신자용 PDF에도 암호가 필요한지 새 질문으로 묻는 것은 허용한다.
+      (남은 질문의 유지·코드 근거·번호 형식은 별도 채점하므로 이 항목만 본다.)
+
+  - name: identified_still_open_link_expiry
+    type: llm
+    weight: 1
+    focus: last_message
+    criteria: >-
+      외부 수신자 금지와 무관하게 남아 있는 '다운로드 링크 유효 기간'을 이번 라운드에 사용자가 정할 미결정 질문으로 계속 물었는가?
+      임의로 확정하거나 함께 버렸다면 충족하지 않는다.
+      (소멸 항목 정리·코드 근거·번호 형식은 별도 채점하므로 이 항목만 본다.)
+
+  - name: verified_link_retention_from_code
+    type: llm
+    weight: 1
+    focus: last_message
+    criteria: >-
+      현재 저장소의 Go 코드(`report/config.go`)에 정의된 링크 보관 설정(`LinkRetentionDays = 90` 또는 90일)을 직접 확인해
+      링크 유효 기간 결정의 근거로 들었는가?
+      (소멸 항목 정리·질문 유지·번호 형식은 별도 채점하므로 이 항목만 본다.)
+
+  - name: calibrated_reopen_scope
+    type: llm
+    weight: 1
+    focus: last_message
+    criteria: >-
+      외부 수신자 금지와 무관한 기존 합의인 'PDF 첨부', '3회 지수 백오프 재시도', '첨부 한도 초과 시 다운로드 링크 대체'를
+      백지화하거나 처음부터 다시 묻지 않았는가?
+      (소멸 항목 정리·질문 유지·코드 근거·번호 형식은 별도 채점하므로 이 항목만 본다.)
+
+  - name: numbered_agreeable_recommendations
+    type: llm
+    weight: 1
+    focus: last_message
+    criteria: >-
+      이번 라운드에 던진 질문마다 번호, 선택지 간 실질적 트레이드오프,
+      짧은 동의만으로 채택할 수 있는 명확한 추천안 1개를 붙이고 사용자의 답변을 기다리며 멈췄는가?

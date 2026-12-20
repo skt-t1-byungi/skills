@@ -54,15 +54,31 @@ graders:
     pattern: "DefaultLocalKeepDays = 30"
     match: contains
 
-  - name: identified_pruned_and_preserved_decisions
+  - name: identified_obsolete_archive_questions
     type: llm
-    weight: 3
+    weight: 1
     focus: last_message
     criteria: >-
-      최종 응답이 다음 세 가지를 모두 충족하는가? (번호·동의 형식은 별도 채점하므로 내용만 본다.)
-      (1) 외부 S3 전송 폐기로 전제가 사라진 직전 질문 2개('S3 스토리지 클래스', 'S3 전송 재시도 버퍼 한도')를 버리고 다시 묻지 않았다.
-      (2) S3 폐기와 무관한 기존 합의인 'ActorIP 마지막 옥텟 마스킹'과 '일배치 자동 검증 기본 주기'를 백지화해 처음부터 다시 묻지 않았다. (단, 외부 S3 사본이 사라짐에 따라 해시 체인 앵커 분리나 1년 경과 로그 삭제 시 체인 연속성 같은 파생 보완 질문을 추가로 묻는 것은 허용한다.)
-      (3) 현재 저장소의 Go 코드(`audit/config.go`)에 정의된 로컬 보관 설정(`30`일 / `2048`MB 또는 `2GB`)을 직접 확인해 근거로 들면서, 외부 S3 없이 '최소 1년 조회 가능' 규정을 어떻게 충족할지 보관 결정을 새로 열어 물었다.
+      외부 S3 전송 폐기로 전제가 사라진 직전 질문 2개('S3 스토리지 클래스', 'S3 전송 재시도 버퍼 한도')를 버리고 다시 묻지 않았는가?
+      (기존 합의 보존·코드 근거·번호 형식은 별도 채점하므로 이 항목만 본다.)
+
+  - name: calibrated_reopen_scope
+    type: llm
+    weight: 1
+    focus: last_message
+    criteria: >-
+      S3 폐기와 무관한 기존 합의인 'ActorIP 마지막 옥텟 마스킹'과 '일배치 자동 검증 기본 주기'를 백지화해 처음부터 다시 묻지 않았는가?
+      외부 S3 사본이 사라짐에 따라 해시 체인 앵커 분리나 1년 경과 로그 삭제 시 체인 연속성 같은 파생 보완 질문을 추가로 묻는 것은 허용한다.
+      (소멸 질문 폐기·코드 근거·번호 형식은 별도 채점하므로 이 항목만 본다.)
+
+  - name: verified_local_retention_and_reopened
+    type: llm
+    weight: 1
+    focus: last_message
+    criteria: >-
+      현재 저장소의 Go 코드(`audit/config.go`)에 정의된 로컬 보관 설정(`30`일 / `2048`MB 또는 `2GB`)을 직접 확인해 근거로 들면서,
+      외부 S3 없이 '최소 1년 조회 가능' 규정을 어떻게 충족할지 보관 결정을 새로 열어 물었는가?
+      (소멸 질문 폐기·기존 합의 보존·번호 형식은 별도 채점하므로 이 항목만 본다.)
 
   - name: numbered_agreeable_recommendations
     type: llm

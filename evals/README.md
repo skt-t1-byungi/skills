@@ -2,7 +2,7 @@
 
 설치할 스킬을 고르는 첫 턴은 [트리거 문항](trigger/queries.json)으로, 로드 후의 행동은 [행동 케이스](behavior/)로 평가한다. 행동 점수와 코드의 정확성은 따로 본다. [Opus·Neon의 기존 기준선](behavior/BENCHMARK.md)과 [Astra 28문항과 세 모델 후속 비교](behavior/LINK-STUDY.md#후속-비교)는 채점 방식이 달라 분리했다. [정책 검토와 독립 검증 재측정](behavior/LINK-STUDY.md#정책-검토와-독립-검증-재측정)에는 원본 기록을 대조한 결과도 표시했다.
 
-[spec-interview 대조](behavior/SPEC-INTERVIEW.md)에서는 TS·Go 코드베이스 과제 세 개로 Opus 5.5, Neon High, GPT-6.3 Astra의 `v5` `with-without` 결과와 6스킬 첫 턴 발동 경쟁을 기록했다.
+[spec-interview 대조](behavior/SPEC-INTERVIEW.md)에서는 TS·Go 코드베이스 과제 네 개로 Opus 5.5, Neon High, GPT-6.3 Astra의 `v5` `with-without` 결과, 영문 원본과 `isolate-explore` 단독 조건의 기준별 비교, 6스킬 첫 턴 발동 경쟁을 기록했다.
 
 ## 로컬 검증
 
