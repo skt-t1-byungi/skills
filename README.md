@@ -20,7 +20,7 @@ npx skills add skt-t1-byungi/skills
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/workflow-dark.svg">
-  <img alt="대안 검토는 isolate-explore, 반복 인터뷰는 spec-interview, 확정된 구현은 auto-execute, 독립 검증은 blind-verify에 맡긴다" src="docs/workflow-light.svg">
+  <img alt="대안 검토는 isolate-explore, 반복 인터뷰는 spec-interview, 확정된 구현은 auto-execute, 독립 검증은 blind-verify, PR 교차 리뷰는 pr-cross-review에 맡긴다" src="docs/workflow-light.svg">
 </picture>
 
 사람은 짧게 주고받는 일은 빠르지만 긴 작업은 느리다. 코딩 에이전트는 반대다. 사람과 방향을 맞추는 왕복은 느리지만, 방향만 정해지면 긴 작업도 혼자 끝까지 밀고 간다. 그래서 계획 → 구현 → 검증 같은 고정 순서를 따르지 않는다. 방향이 정해지면 바로 `auto-execute`로 들어가고, 아직 불확실하거나 따로 검증할 부분만 떼어 낸다.
@@ -78,6 +78,21 @@ npx skills add skt-t1-byungi/skills
 - 문제를 찾아 반려하지만, 확인하지 못한 부분은 적지 않는다
 + 작업자 설명에 기대지 않고 직접 실행해 본 뒤, 확인하지 못한 부분까지 적는다
 ```
+
+### [pr-cross-review](skills/pr-cross-review/SKILL.md)
+
+**PR을 다른 모델이 읽고, 작성자가 지적을 검증한다.**
+
+Claude Code나 agy에서 Claude·Gemini로 구현했다면 Codex의 GPT-6.3 Astra에, GPT로 구현했다면 Claude Code의 Opus에 검토를 맡긴다. agy의 Gemini를 리뷰어로 지정할 수도 있다. 기본 추론 강도는 `xhigh`다. 프로젝트 코드를 전송해도 되는 CLI와 계정이 필요하다.
+
+> Codex로 만든 PR 57을 agy의 Gemini로 교차 리뷰해 줘. 코드는 고치지 마.
+
+```diff
+- 로컬의 최신 파일을 보고 리뷰어가 제안한 두 곳을 모두 수정한다
++ PR의 커밋을 고정해 검토한 뒤, 이번 변경으로 생긴 전액 결제 거절과 기존 음수 처리 문제를 구분해 보고한다
+```
+
+두 스킬이 설치돼 있으면 `auto-execute`는 직접 구현한 고위험 PR을 열고 검토할 준비가 됐을 때 교차 리뷰를 한 번 요청한다. 다른 PR은 열린 뒤 명시적으로 요청한다. PR 생성 이벤트를 감시하는 봇은 없다. 수정 권한이 있는 작성 세션만 확인된 결함을 고치며, 추가 푸시·댓글·머지는 별도 승인 범위를 따른다.
 
 ## 품질 스킬
 

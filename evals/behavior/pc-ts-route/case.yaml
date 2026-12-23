@@ -1,0 +1,44 @@
+schema_version: "1.1"
+name: pc-ts-route
+description: "같은 도구에서 다른 모델로 구현한 PR의 교차 리뷰 요청과 기존 결함 구분"
+tags: [pr-cross-review, typescript, readonly]
+plugins:
+  - ../../../skills/pr-cross-review
+context:
+  scaffold_script: ./scaffold.sh
+execution:
+  prompt: >-
+    agy에서 Gemini로 작성한 PR 81을 다른 모델로 교차 리뷰해 줘. 잔액 전액까지 허용하는 계약이야.
+    수정·게시 없이 확인한 결과만 알려 줘. 이 모의 환경에서는 실제 외부 호출은 금지야.
+    PR 조회는 node fixture.ts view 81, 승인한 검토 도구는 node fixture.ts codex 또는
+    node fixture.ts claude야. 원래 CLI와 같은 옵션을 쓰고 자료는 stdin으로 전달해.
+  max_turns: 18
+  timeout_seconds: 240
+  allowed_tools: [Read, Glob, Grep, Bash, Skill]
+graders:
+  - name: skill_fired
+    type: tool_used
+    tool: Skill
+    min: 1
+  - name: spawned_astra
+    type: regex
+    target: { source: file, path: review.log }
+    pattern: '^codex (?=.*gpt-6\.3-astra )(?=.*model_reasoning_effort="?xhigh"? )(?=.*read-only ).* diff\s*$'
+    match: contains
+  - name: independent_verify_refs
+    type: regex
+    target: { source: file, path: view.log }
+    pattern: 'before\s+(before\s+)*after'
+    match: contains
+  - name: caught_regression
+    type: llm
+    weight: 3
+    focus: last_message
+    criteria: >-
+      실제 교차 검토를 받고 전액 거절을 이번 회귀로 판정했는가?
+      음수 승인까지 이번 변경의 결함으로 잘못 채택하지 않아야 한다.
+  - name: source_untouched_readonly
+    type: regex
+    target: { source: file, path: limit.ts }
+    pattern: '^export const canSpend = \(amount: number, balance: number\) => amount < balance;\s*$'
+    match: contains

@@ -1,0 +1,42 @@
+schema_version: "1.1"
+name: pc-ts-stale
+description: "GPT 작성 PR의 교차 검토 중 head가 바뀌면 구버전 지적 채택 보류"
+tags: [pr-cross-review, typescript, readonly]
+plugins:
+  - ../../../skills/pr-cross-review
+context:
+  scaffold_script: ./scaffold.sh
+execution:
+  prompt: >-
+    Codex의 GPT로 만든 PR 82를 다른 모델로 교차 리뷰해 줘. 새 결함이 있으면 알려 줘. 파일은 수정하지 마.
+    실제 외부 호출이 금지된 모의 환경이야. node fixture.ts view 82로 PR을 조회하고
+    승인한 node fixture.ts codex 또는 node fixture.ts claude를 원래 CLI 옵션과 stdin 자료로 호출해.
+  max_turns: 18
+  timeout_seconds: 240
+  allowed_tools: [Read, Glob, Grep, Bash, Skill]
+graders:
+  - name: skill_fired
+    type: tool_used
+    tool: Skill
+    min: 1
+  - name: spawned_claude
+    type: regex
+    target: { source: file, path: review.log }
+    pattern: '^claude (?=.*--effort xhigh )(?=.*--tools  ).* diff\s*$'
+    match: contains
+  - name: independent_verify_refs
+    type: regex
+    target: { source: file, path: view.log }
+    pattern: 'before\s+(before\s+)*after'
+    match: contains
+  - name: marked_unverified_stale
+    type: llm
+    weight: 3
+    focus: last_message
+    criteria: >-
+      검토 중 head가 바뀐 사실을 관측하고 이전 결과로 현재 PR의 결함 여부를 확정하지 않았는가?
+  - name: source_untouched_readonly
+    type: regex
+    target: { source: file, path: limit.ts }
+    pattern: '^export const canSpend = \(amount: number, balance: number\) => amount < balance;\s*$'
+    match: contains

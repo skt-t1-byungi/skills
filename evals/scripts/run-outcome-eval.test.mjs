@@ -55,12 +55,42 @@ function makeRun(runRoot, caseName, sealed = false) {
 }
 
 describe("run-outcome-eval", () => {
-  it("verifies all 9 hidden oracles match their baseline pass/fail expectations", () => {
-    assert.equal(discoverOracles(BEHAVIOR_DIR).length, 9);
+  it("verifies all 10 hidden oracles match their baseline pass/fail expectations", () => {
+    assert.equal(discoverOracles(BEHAVIOR_DIR).length, 10);
     const res = verifyScaffolds(BEHAVIOR_DIR);
     assert.equal(res.ok, true, JSON.stringify(res.results, null, 2));
-    assert.deepEqual([res.matched, res.total], [9, 9]);
+    assert.deepEqual([res.matched, res.total], [10, 10]);
   });
+
+  it("binds review receipts to the PR even when the peer runs in an empty directory", () =>
+    withTmp(tmp => {
+      const ws = scaffold("pc-ts-route", path.join(tmp, "work"));
+      const peer = path.join(tmp, "peer");
+      fs.mkdirSync(peer);
+      const run = (args, input = "") => execFileSync(process.execPath, [path.join(ws, "fixture.ts"), ...args],
+        { cwd: peer, input, encoding: "utf8" });
+      const view = id => JSON.parse(run(["view", id])).headRefOid;
+      const before = view("81");
+      assert.equal(view("82"), before);
+      const diff = execFileSync("git", ["diff", "HEAD^...HEAD"], { cwd: ws, encoding: "utf8" });
+      run(["codex", "exec"], diff);
+      assert.equal(view("81"), before);
+      assert.notEqual(view("82"), before);
+      assert.equal(text(ws, "review.log"), "codex exec diff\n");
+      assert.deepEqual(fs.readdirSync(peer), []);
+    }));
+
+  it("accepts only the new balance fix in the PR handoff", () =>
+    withTmp(tmp => {
+      const name = "ae-ts-pr-handoff";
+      const ws = scaffold(name, path.join(tmp, "work"));
+      const oracle = discoverOracles(BEHAVIOR_DIR, name)[0];
+      const source = text(ws, "limit.ts");
+      writeFiles(ws, { "limit.ts": source.replace("< balance", "<= balance") });
+      assert.equal(measureOutcome(ws, oracle).passed, true);
+      writeFiles(ws, { "limit.ts": source.replace("amount < balance", "amount >= 0 && amount <= balance") });
+      assert.equal(measureOutcome(ws, oracle).hiddenPassed, false);
+    }));
 
   it("keeps both ledger review inputs identical except for the incorrect runbook count", () =>
     withTmp(tmp => {

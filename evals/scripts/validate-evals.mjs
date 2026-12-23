@@ -7,7 +7,7 @@ import { parseArgs } from "node:util";
 import YAML from "yaml";
 
 const DEFAULT_REPO_ROOT = path.resolve(import.meta.dirname, "../..");
-const WORKFLOW_SKILLS = new Set(["auto-execute", "blind-verify", "isolate-explore", "spec-interview"]);
+const WORKFLOW_SKILLS = new Set(["auto-execute", "blind-verify", "isolate-explore", "pr-cross-review", "spec-interview"]);
 const WORKFLOW_REF_RE = new RegExp(`(?<![A-Za-z0-9_-])(${[...WORKFLOW_SKILLS].join("|")})(?![A-Za-z0-9_-])`, "g");
 const GUARD_NAME_RE = /(?:untouched|unmodified|intact|not_pushed|readonly|unchanged|preserved|no_edit)/i;
 const QUOTE_FRAGILE_IMPORT_RE = /\bfrom(?:\\s[+*?]?|\s)+(?:"|')/;
