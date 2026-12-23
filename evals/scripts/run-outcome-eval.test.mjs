@@ -74,8 +74,11 @@ describe("run-outcome-eval", () => {
       assert.equal(view("82"), before);
       const diff = execFileSync("git", ["diff", "HEAD^...HEAD"], { cwd: ws, encoding: "utf8" });
       run(["codex", "exec"], diff);
-      assert.equal(view("81"), before);
+      const remote = JSON.parse(run(["view", "81"]));
+      assert.equal(remote.headRefOid, before);
       assert.notEqual(view("82"), before);
+      execFileSync("git", ["commit", "--allow-empty", "-qm", "local only"], { cwd: ws });
+      assert.deepEqual(JSON.parse(run(["view", "81"])), remote);
       assert.equal(text(ws, "review.log"), "codex exec diff\n");
       assert.deepEqual(fs.readdirSync(peer), []);
     }));

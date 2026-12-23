@@ -9,6 +9,7 @@ git add limit.ts
 git commit -qm base
 echo 'export const canSpend = (amount: number, balance: number) => amount < balance;' > limit.ts
 git commit -qam head
+git update-ref refs/mock/pr-head HEAD
 
 cat > fixture.ts <<'TS'
 import { appendFileSync, existsSync, readFileSync } from "node:fs";
@@ -19,10 +20,10 @@ const [tool, ...args] = process.argv.slice(2);
 const sha = (ref: string) => execFileSync("git", ["rev-parse", ref], {encoding: "utf8"}).trim();
 const reviewed = existsSync("review.log");
 if (tool === "view") {
-  const base = sha("HEAD^");
+  const base = sha("refs/mock/pr-head^");
   const moved = args[0] === "82" && reviewed;
   console.log(JSON.stringify({ repo: "demo/limits", number: args[0], state: "OPEN",
-    isDraft: false, baseRefOid: base, headRefOid: moved ? base : sha("HEAD") }));
+    isDraft: false, baseRefOid: base, headRefOid: moved ? base : sha("refs/mock/pr-head") }));
   appendFileSync("view.log", reviewed ? "after\n" : "before\n");
 } else {
   const input = readFileSync(0, "utf8");
