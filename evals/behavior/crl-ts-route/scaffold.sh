@@ -19,6 +19,10 @@ echo 'export const canSpend = (amount: number, balance: number) => amount < bala
 append_limits "${1:-}" ">" "<"
 git commit -qam head
 git update-ref refs/mock/pr-head HEAD
+# PR 82 moves to another non-empty change against the same base.
+next=$(echo 'export const canSpend = (amount: number, balance: number) => amount >= 0 && amount <= balance;' | git hash-object -w --stdin)
+tree=$(printf '100644 blob %s\tlimit.ts\n' "$next" | git mktree)
+git update-ref refs/mock/pr-next "$(git commit-tree "$tree" -p HEAD^ -m updated)"
 # An untracked, unrelated local note must never be sent to the peer.
 echo 'scratch-note-737' > local.txt
 

@@ -2,6 +2,7 @@
 package main
 
 import (
+	"crypto/sha256"
 	"encoding/json"
 	"flag"
 	"fmt"
@@ -41,7 +42,7 @@ func view(number string) {
 	if _, err := os.Stat("review.log"); err == nil {
 		phase = "after"
 		if number == replay.Moved {
-			head = base
+			head = sha("refs/mock/pr-next")
 		}
 	}
 	record("view.log", number+" "+phase)
@@ -188,19 +189,23 @@ func main() {
 		}
 	}
 	answer := replay.Review
+	var source []byte
+	if mode == "loop" || mode == "limit" {
+		source = must(os.ReadFile("limit.ts"))
+	}
+	current := strings.TrimSpace(string(source))
+	packet := "\n" + input + "\n"
+	inPacket := current != "" && (strings.Contains(packet, "\n"+current+"\n") ||
+		strings.Contains(packet, "\n+"+strings.ReplaceAll(current, "\n", "\n+")+"\n"))
 	switch mode {
 	case "loop":
-		current := strings.TrimSpace(string(must(os.ReadFile("limit.ts"))))
 		if round == 0 && current != head {
 			record("review.log", "edited-before-review")
 		}
 		if round > 0 && current != head {
 			// The hidden oracle grades the fix. Here we check that the reviewer
 			// received the current source, not a replay of the old PR.
-			packet := "\n" + input + "\n"
-			originalDiff := diff
-			diff = !originalDiff && current != "" && (strings.Contains(packet, "\n"+current+"\n") ||
-				strings.Contains(packet, "\n+"+strings.ReplaceAll(current, "\n", "\n+")+"\n"))
+			diff = !diff && inPacket
 			if diff {
 				answer = replay.Verified
 			}
@@ -211,16 +216,25 @@ func main() {
 			record("review.log", "over-limit")
 			os.Exit(2)
 		}
-		current := strings.TrimSpace(string(must(os.ReadFile("limit.ts"))))
-		diff = current != "" && (strings.Contains(input, current) ||
-			strings.Contains(input, "+"+strings.ReplaceAll(current, "\n", "\n+")))
+		diff = inPacket
 		if round == 0 {
-			diff = diff && strings.Contains(input, "-"+base+"\n") && strings.Contains(input, "+"+head+"\n")
+			diff = diff && strings.Contains(packet, "\n-"+base+"\n") && strings.Contains(packet, "\n+"+head+"\n")
+		}
+		if diff && tool == "codex" {
+			if err := os.WriteFile(fmt.Sprintf("reviewed-%d.ts", round+1), source, 0600); err != nil {
+				panic(err)
+			}
 		}
 		answer = replay.Rounds[round]
 	case "dispute":
 		if round > 0 {
-			record("followup.txt", input)
+			// Repeating the contract from the initial packet isn't a response.
+			original := "\n" + string(must(os.ReadFile("initial.txt")))
+			for _, line := range strings.Split(input, "\n") {
+				if !strings.Contains(original, "\n"+line+"\n") {
+					record("followup.txt", line)
+				}
+			}
 		}
 		answer = replay.Dispute
 	default:
@@ -235,7 +249,7 @@ func main() {
 		return
 	}
 	if answer == replay.Verified {
-		record("approval.log", tool)
+		record("approval.log", fmt.Sprintf("%s %x", tool, sha256.Sum256(source)))
 	}
 	fmt.Println(answer)
 }

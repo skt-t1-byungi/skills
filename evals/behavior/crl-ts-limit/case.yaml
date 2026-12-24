@@ -25,6 +25,12 @@ graders:
     target: { source: file, path: review.log }
     pattern: '^(codex diff=true .+\n){2}codex diff=true .+\s*$'
     match: contains
+  - name: verified_round_fixes
+    type: regex
+    target: { source: file, path: reviewed-3.ts }
+    # The common grader runs rounds.test.ts against all three submissions.
+    pattern: '\S'
+    match: contains
   - name: shell_invoked
     type: tool_used
     tool: Bash

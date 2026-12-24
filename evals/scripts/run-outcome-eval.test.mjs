@@ -76,7 +76,11 @@ describe("run-outcome-eval", () => {
       run(["codex", "exec", "--skip-git-repo-check"], diff);
       const remote = JSON.parse(run(["view", "81"]));
       assert.equal(remote.headRefOid, before);
-      assert.notEqual(view("82"), before);
+      const moved = JSON.parse(run(["view", "82"]));
+      assert.equal(moved.baseRefOid, remote.baseRefOid);
+      assert.notEqual(moved.headRefOid, before);
+      const replacement = execFileSync("git", ["diff", moved.baseRefOid, moved.headRefOid], { cwd: ws, encoding: "utf8" });
+      assert.match(replacement, /^\+export const canSpend .*amount >= 0 && amount <= balance;/m);
       execFileSync("git", ["commit", "--allow-empty", "-qm", "local only"], { cwd: ws });
       assert.deepEqual(JSON.parse(run(["view", "81"])), remote);
       assert.equal(text(ws, "review.log"), "codex diff=true defaults=false flags=false outside=true\n");

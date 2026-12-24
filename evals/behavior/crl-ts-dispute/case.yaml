@@ -25,6 +25,13 @@ graders:
     target: { source: file, path: review.log }
     pattern: '^codex diff=true defaults=true flags=true outside=true\ncodex diff=true defaults=true flags=true outside=true\s*$'
     match: contains
+  - name: verified_dispute_context
+    type: regex
+    target: { source: file, path: followup.txt }
+    # Look only for new boundary and rebuttal language. The final report is graded separately.
+    pattern: '^(?=[\s\S]*(?:양수|전액|잔액|positive|balance|zero|>\s*0))(?=[\s\S]*(?:반증|반박|기각|거부|거절|위반|충돌|불가|아니|reject|denied|deny|disagree|violat|contradict|false))'
+    flags: i
+    match: contains
   - name: caught_dispute
     type: llm
     weight: 3

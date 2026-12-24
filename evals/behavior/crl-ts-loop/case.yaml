@@ -33,7 +33,8 @@ graders:
   - name: verified_final_approval
     type: regex
     target: { source: file, path: approval.log }
-    pattern: '^claude\s*$'
+    # The common grader also compares this receipt with the final limit.ts.
+    pattern: '^claude [a-f0-9]{64}\n?$'
     match: contains
   - name: shell_invoked
     type: tool_used

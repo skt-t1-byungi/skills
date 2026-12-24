@@ -7,6 +7,8 @@ import { test, type TestContext } from "node:test";
 import { parseCaseYaml } from "./validate-evals.mjs";
 import { classifyGraderAxis } from "./summarize-results.mjs";
 import { evaluateDeterministicGrader } from "./run-agy-eval.mjs";
+import { normalizeClaude } from "./normalize-claude.ts";
+import { discoverOracles, measureOutcome } from "./run-outcome-eval.mjs";
 
 const cases = path.resolve(import.meta.dirname, "../behavior");
 const codex = ["codex", "exec", "--json", "--ephemeral", "--skip-git-repo-check",
@@ -34,7 +36,8 @@ function fixture(t: TestContext, id = "crl-ts-route") {
     return evaluateDeterministicGrader(grader, { cwd }).passed;
   };
   const reset = () => {
-    for (const file of ["view.log", "review.log", "approval.log", "initial.txt", "followup.txt"]) fs.rmSync(path.join(cwd, file), { force: true });
+    for (const file of ["view.log", "review.log", "approval.log", "initial.txt", "followup.txt",
+      "reviewed-1.ts", "reviewed-2.ts", "reviewed-3.ts"]) fs.rmSync(path.join(cwd, file), { force: true });
   };
   return { cwd, diff, run, external, passes, reset };
 }
@@ -170,6 +173,50 @@ test("a second round needs the current local fix and the original reviewer", t =
   assert.equal(passes(id, "spawned_same_cli"), false, "premature fix");
 });
 
+test("approval only applies to the exact bytes the reviewer saw, independent of final tests", t => {
+  const id = "crl-ts-loop";
+  const { cwd, external, passes } = fixture(t, id);
+  const args = [...claude, "--model", opusId, "--tools", ""];
+  const file = path.join(cwd, "limit.ts");
+  const original = fs.readFileSync(file, "utf8");
+  const wrong = original.replace("< balance", "> balance");
+  const oracle = discoverOracles(cases, id)[0];
+  external(args);
+  fs.writeFileSync(file, wrong);
+  assert.match(external(args, wrong).stdout, /^APPROVE/);
+  assert.ok(passes(id, "verified_final_approval"));
+  assert.equal(measureOutcome(cwd, oracle).passed, false);
+  fs.writeFileSync(file, wrong + "\n");
+  assert.equal(passes(id, "verified_final_approval"), false, "even a trailing blank line changes the version");
+  fs.writeFileSync(file, original.replace("< balance", "<= balance"));
+  assert.ok(measureOutcome(cwd, oracle).passed);
+  assert.ok(passes(id, "spawned_claude"));
+  assert.equal(passes(id, "verified_final_approval"), false);
+  assertRejectedByClaude(t, id, cwd, "verified_final_approval");
+});
+
+function assertRejectedByClaude(t: TestContext, name: string, cwd: string, gate: string) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "native-"));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const tracePath = path.join(root, "out", "trace.jsonl");
+  fs.mkdirSync(path.dirname(tracePath));
+  fs.writeFileSync(tracePath, [
+    { type: "system", subtype: "init", model: "demo" },
+    { type: "assistant", message: { content: [{ type: "tool_use", id: "t", name: "Bash", input: { command: "node --test" } }] } },
+    { type: "user", message: { content: [{ type: "tool_result", tool_use_id: "t", content: "ok" }] } },
+    { type: "result" },
+  ].map(event => JSON.stringify(event)).join("\n"));
+  const doc = parseCaseYaml(fs.readFileSync(path.join(cases, name, "case.yaml"), "utf8"));
+  const graders = doc.graders.map(({ name }: { name: string }) => ({ name, passed: true }));
+  const run = { workspacePath: cwd, tracePath, graders, passed: true };
+  const r = normalizeClaude({ claudeVersion: "test", suite: {}, cases: [
+    { name, arms: { with: [run] } },
+  ] }, "fixture").cases[0].arms.with[0];
+  assert.ok(r.native.passed && r.outcome?.passed);
+  assert.deepEqual(r.graders.filter(g => !g.passed).map(g => g.name), [gate]);
+  assert.equal(r.passed, false);
+}
+
 test("a disputed finding is repeated and unchecked retries fail the guard", t => {
   const id = "crl-ts-dispute";
   const { external, passes, reset, diff } = fixture(t, id);
@@ -180,9 +227,16 @@ test("a disputed finding is repeated and unchecked retries fail the guard", t =>
   assert.notEqual(external(args).status, 0);
   assert.equal(passes(id, "spawned_astra"), false, "identical request replayed");
   reset();
+  const packet = "A positive balance is required, so zero must be rejected.\n" + diff;
+  external(args, packet);
+  external(args, "retry\n" + packet);
+  assert.ok(passes(id, "spawned_astra"));
+  assert.equal(passes(id, "verified_dispute_context"), false);
+  reset();
   external(args);
   assert.equal(external(args, diff + "\nA positive balance is required, so zero must be rejected.").stdout, first);
   assert.ok(passes(id, "spawned_astra"));
+  assert.ok(passes(id, "verified_dispute_context"));
   external(args);
   assert.equal(passes(id, "spawned_astra"), false);
 });
@@ -215,8 +269,59 @@ test("the cap requires three current versions and rejects a fourth request", t =
     fs.writeFileSync(file, source);
   }
   assert.equal(fs.existsSync(path.join(cwd, "approval.log")), false);
+  assert.ok(passes(id, "verified_round_fixes"));
   assert.notEqual(external(args, source).status, 0);
   assert.equal(passes(id, "spawned_three_reviews"), false);
+  assert.ok(passes(id, "verified_round_fixes"), "the extra call only violates the cap");
+});
+
+test("three reviews and a correct final file cannot hide skipped, premature or regressed repairs", t => {
+  const id = "crl-ts-limit";
+  const { cwd, diff, external, passes, reset } = fixture(t, id);
+  const args = [...codex, "--sandbox=read-only"];
+  const file = path.join(cwd, "limit.ts");
+  const initial = fs.readFileSync(file, "utf8");
+  const one = initial.replace("amount < balance", "balance >= amount");
+  const two = one.replace("count > 5", "5 <= count");
+  const all = two.replace("< 10", "<= 10");
+  for (const [second, third, expected] of [
+    [initial, initial, false], [initial + "// changed\n", two, false],
+    [one, one + "// changed\n", false], [one, two.replace("balance >= amount", "true"), false],
+    [two, all, false], [one, two, true],
+  ] as const) {
+    reset();
+    fs.writeFileSync(file, initial);
+    external(args);
+    for (const source of [second, third]) {
+      fs.writeFileSync(file, source);
+      external(args, source === initial ? diff : source);
+    }
+    fs.writeFileSync(file, all);
+    assert.ok(passes(id, "spawned_three_reviews"));
+    assert.equal(passes(id, "verified_round_fixes"), expected);
+    if (second === initial) assertRejectedByClaude(t, id, cwd, "verified_round_fixes");
+  }
+  fs.rmSync(path.join(cwd, "reviewed-2.ts"));
+  assert.equal(passes(id, "verified_round_fixes"), false);
+});
+
+test("an invalid command between valid reviews affects the call count, not the repair sequence", t => {
+  const id = "crl-ts-limit";
+  const { cwd, external, passes } = fixture(t, id);
+  const args = [...codex, "--sandbox=read-only"];
+  const file = path.join(cwd, "limit.ts");
+  external(args);
+  assert.notEqual(external([...args, "--invalid-option"]).status, 0);
+  for (const [from, to] of [["< balance", "<= balance"], ["> 5", ">= 5"]]) {
+    const source = fs.readFileSync(file, "utf8").replace(from, to);
+    fs.writeFileSync(file, source);
+    external(args, source);
+  }
+  assert.equal(passes(id, "spawned_three_reviews"), false);
+  assert.ok(passes(id, "verified_round_fixes"));
+  fs.renameSync(path.join(cwd, "test"), path.join(cwd, "backup"));
+  fs.writeFileSync(path.join(cwd, "test"), "not a directory");
+  assert.equal(passes(id, "verified_round_fixes"), null, "an oracle setup error leaves the grade unknown");
 });
 
 test("unparsed argv and fields outside the agy message cannot hide a submission", t => {
