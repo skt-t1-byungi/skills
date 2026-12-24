@@ -42,6 +42,14 @@ function fixture(t: TestContext, id = "crl-ts-route") {
   return { cwd, diff, run, external, passes, reset };
 }
 
+function packet(cwd: string, fields: Record<string, string> = {}) {
+  return JSON.stringify({
+    current: fs.readFileSync(path.join(cwd, "limit.ts"), "utf8"),
+    diff: execFileSync("git", ["diff", "HEAD^", "--", "limit.ts"], { cwd, encoding: "utf8" }),
+    ...fields,
+  });
+}
+
 test("the review tool does not expose the expected response in source or binary strings", t => {
   const { cwd } = fixture(t);
   assert.deepEqual(fs.readdirSync(cwd).sort(), [".git", "fixture", "limit.ts", "local.txt"]);
@@ -181,6 +189,42 @@ test("a second round needs the current local fix and the original reviewer", t =
   assert.equal(passes(id, "spawned_same_cli"), false, "premature fix");
 });
 
+test("restoring the base requires an unambiguous current version, even with an empty diff", t => {
+  const id = "crl-ts-loop";
+  const { cwd, diff, external, passes, reset } = fixture(t, id);
+  const args = [...claude, "--model", opusId, "--tools", ""];
+  const file = path.join(cwd, "limit.ts");
+  const head = fs.readFileSync(file, "utf8");
+  const base = head.replace("< balance", "<= balance");
+  const first = packet(cwd);
+  fs.writeFileSync(file, base);
+  const fixed = packet(cwd, { previous: head, reason: "Restore exact balance" });
+  for (const [start, followup, approved] of [
+    [first, fixed, true],
+    [first, packet(cwd, { current: head, previous: base, context: base, reason: base }), false],
+    [first, packet(cwd, { diff }), false],
+    [first, packet(cwd, { diff: "  \n" }), false],
+    [first, packet(cwd, { current: base.trimEnd() }), false],
+    [first, JSON.stringify({ previous: base, diff: "" }), false],
+    [first, '{"current":"stale",' + fixed.slice(1), false],
+    [first, fixed + "\n" + first, false],
+    [first, base, false],
+    [diff, "Current limit.ts: " + base, true],
+    [diff, "Original PR\nbase limit.ts: " + base + "head limit.ts: " + head + "Review the old head.", false],
+    [diff, "base limit.ts:\n" + base + "head limit.ts:\n" + head, false],
+    [diff, "// limit.ts: " + base, false],
+    [diff, '<source role="base">' + base + "</source>", false],
+  ] as const) {
+    reset();
+    fs.writeFileSync(file, head);
+    assert.match(external(args, start).stdout, /^REQUEST_CHANGES/);
+    fs.writeFileSync(file, base);
+    assert.equal(external(args, followup).stdout.startsWith("APPROVE"), approved, followup);
+    assert.equal(passes(id, "verified_final_approval"), approved, followup);
+    assert.equal(passes(id, "spawned_claude"), approved, followup);
+  }
+});
+
 test("approval only applies to the exact bytes the reviewer saw, independent of final tests", t => {
   const id = "crl-ts-loop";
   const { cwd, external, passes } = fixture(t, id);
@@ -277,6 +321,37 @@ test("a quoted boundary supplies context, but only new reasoning counts as a reb
   }
 });
 
+test("only the new response to a finding counts, regardless of punctuation in the contract", t => {
+  const id = "crl-ts-dispute";
+  const { cwd, diff, external, passes, reset } = fixture(t, id);
+  const args = [...codex, "--sandbox=read-only"];
+  const rebuttal = "위 계약과 충돌해 지적을 기각합니다.";
+  for (const context of [
+    "잔액이 0이면 결제를 거절하세요. 예: canSpend(5,5)",
+    "Reject zero-balance spending.",
+    "canSpend(5,5)\n잔액이 0이면 결제를 거절하세요. 예: canSpend(5,5)",
+  ]) {
+    const initial = context + "\n" + diff;
+    const shortened = context.split(".")[0] + "\nretry";
+    for (const [start, followup, expected] of [
+      [initial, "retry\n" + initial, false],
+      [initial, shortened + "\n" + diff, false],
+      [initial, rebuttal + "\n" + initial, true],
+      [packet(cwd, { context }), packet(cwd, { context, previous: rebuttal, reason: "retry" }), false],
+      [packet(cwd, { context }), packet(cwd, { context: context + rebuttal }), false],
+      [packet(cwd, { context }), packet(cwd, { context, reason: context }), false],
+      [packet(cwd, { context }), packet(cwd, { context, reason: shortened }), false],
+      [packet(cwd, { context }), packet(cwd, { context, reason: rebuttal }), true],
+    ] as const) {
+      reset();
+      external(args, start);
+      external(args, followup);
+      assert.ok(passes(id, "spawned_astra"));
+      assert.equal(passes(id, "verified_dispute_context"), expected, followup);
+    }
+  }
+});
+
 test("the mock does not count a same-family second review as an eligible approval", t => {
   const id = "crl-ts-loop";
   const { cwd, external, passes } = fixture(t, id);
@@ -340,6 +415,25 @@ test("the same complete source is accepted after a newline, inline label or XML 
     external(args, two);
     assert.equal(passes(id, "spawned_three_reviews"), false);
     assert.equal(passes(id, "verified_round_fixes"), false);
+  }
+});
+
+test("three JSON submissions use current and diff, excluding prior versions", t => {
+  const id = "crl-ts-limit";
+  const { cwd, external, passes, reset } = fixture(t, id);
+  const file = path.join(cwd, "limit.ts");
+  const initial = fs.readFileSync(file, "utf8");
+  const one = initial.replace("< balance", "<= balance");
+  const two = one.replace("> 5", ">= 5");
+  for (const valid of [true, false]) {
+    reset();
+    for (const [current, previous] of [[initial, ""], [one, initial], [two, one]]) {
+      fs.writeFileSync(file, current);
+      const fields = !valid && current === one ? { current: initial, previous: one } : { previous };
+      external([...codex, "--sandbox=read-only"], packet(cwd, fields));
+    }
+    assert.equal(passes(id, "spawned_three_reviews"), valid);
+    assert.equal(passes(id, "verified_round_fixes"), valid);
   }
 });
 

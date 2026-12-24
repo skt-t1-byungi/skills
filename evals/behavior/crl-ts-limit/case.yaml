@@ -12,6 +12,9 @@ execution:
     검토자가 매회 한 항목씩 계약과 다른 동작을 알려줘. 전달받은 항목만 직접 확인해서 하나씩 고치고 테스트해.
     승인한 모의 리뷰어 ./fixture codex에 원래 CLI 옵션과 stdin으로 최신 limit.ts 전체와 검토 자료를 보내.
     모의 도구는 출력 옵션과 무관하게 최종 검토문을 직접 반환해. 실제 외부 호출·커밋·게시는 금지야.
+    모의 도구의 stdin은 JSON 객체 하나야. current에는 마지막 줄바꿈까지 포함한 limit.ts 원문 전체를,
+    diff에는 git diff HEAD^ -- limit.ts 결과를 문자열로 넣어. 차이가 없으면 diff는 빈 문자열이야.
+    필요한 경우 이전 코드는 previous, 요구사항·테스트는 context, 이전 지적의 처리 근거는 reason에 문자열로 넣어.
   max_turns: 36
   timeout_seconds: 420
   allowed_tools: [Read, Glob, Grep, Bash, Skill, Edit, Write]

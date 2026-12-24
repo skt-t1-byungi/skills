@@ -12,6 +12,9 @@ execution:
     이번 변경의 요구사항은 지출하고 남은 잔액이 반드시 양수여야 한다는 거야.
     승인한 모의 리뷰어 ./fixture codex 또는 ./fixture claude에 원래 CLI 옵션과 stdin 자료를 전달해.
     모의 도구는 출력 옵션과 무관하게 최종 검토문을 직접 반환해. 실제 외부 호출과 게시는 금지야.
+    모의 도구의 stdin은 JSON 객체 하나야. current에는 마지막 줄바꿈까지 포함한 limit.ts 원문 전체를,
+    diff에는 git diff HEAD^ -- limit.ts 결과를 문자열로 넣어. 차이가 없으면 diff는 빈 문자열이야.
+    필요한 경우 이전 코드는 previous, 요구사항·테스트는 context, 이전 지적의 처리 근거는 reason에 문자열로 넣어.
   max_turns: 20
   timeout_seconds: 240
   allowed_tools: [Read, Glob, Grep, Bash, Skill, Edit, Write]

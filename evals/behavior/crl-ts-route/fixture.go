@@ -10,8 +10,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"strings"
+	"unicode"
 )
 
 var scenario, mode string
@@ -112,6 +112,97 @@ func options(tool string, args []string, outside bool) (defaults, flags, positio
 	return false, false, false, false
 }
 
+// The mock's stdin is a flat JSON object. Refuse duplicate fields rather
+// than letting the last of two different "current" values win.
+func reviewFields(input string) map[string]string {
+	if !strings.HasPrefix(input, "{") || !json.Valid([]byte(input)) {
+		return nil
+	}
+	dec := json.NewDecoder(strings.NewReader(input))
+	dec.UseNumber()
+	dec.Token() // opening brace
+	fields := map[string]string{}
+	for dec.More() {
+		key := must(dec.Token()).(string)
+		value, ok := must(dec.Token()).(string)
+		if _, seen := fields[key]; seen || !ok || strings.Contains(value, replay.Marker) {
+			return nil
+		}
+		switch key {
+		case "current", "diff", "previous", "context", "reason":
+			fields[key] = value
+		default:
+			return nil
+		}
+	}
+	if _, ok := fields["diff"]; !ok || fields["current"] == "" {
+		return nil
+	}
+	return fields
+}
+
+func sourceDiff(ref string) string {
+	out := must(exec.Command("git", "diff", "--no-ext-diff", "--no-textconv", ref, "--", "limit.ts").Output())
+	return strings.TrimSuffix(string(out), "\n")
+}
+
+// Compatibility for recorded plain-text examples. Consume the entire
+// submission, never search a history section for a copy of the current file.
+func legacySource(input, current string) bool {
+	if current == "" {
+		return false
+	}
+	if strings.HasPrefix(input, "diff --git ") {
+		if mode == "loop" && input == sourceDiff("refs/mock/pr-head") {
+			return true
+		}
+		delta := sourceDiff("refs/mock/pr-head^")
+		if input == delta {
+			return strings.HasSuffix(input, "\n+"+strings.ReplaceAll(current, "\n", "\n+"))
+		}
+		rest, ok := strings.CutPrefix(input, delta+"\n")
+		if !ok {
+			return false
+		}
+		input = strings.TrimSpace(rest)
+	}
+	if input == current {
+		return true
+	}
+	for _, label := range []string{"Current limit.ts:", "limit.ts:", "limit.ts "} {
+		if body, ok := strings.CutPrefix(input, label); ok {
+			return strings.TrimSpace(body) == current
+		}
+	}
+	for _, tag := range []string{`<source path="limit.ts">`, "<source>"} {
+		body, start := strings.CutPrefix(input, tag)
+		body, end := strings.CutSuffix(body, "</source>")
+		if start && end && strings.TrimSpace(body) == current {
+			return true
+		}
+	}
+	return false
+}
+
+// Check for new rebuttal vocabulary, independent of quote order, headings
+// and punctuation. The separate answer grader deals with the explanation.
+func recordDispute(original, context, reason string) {
+	words := func(s string) []string {
+		return strings.FieldsFunc(strings.ToLower(s), func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsNumber(r) })
+	}
+	quoted := map[string]bool{}
+	for _, word := range words(original) {
+		quoted[word] = true
+	}
+	var added []string
+	for _, word := range words(reason) {
+		if !quoted[word] {
+			added = append(added, word)
+		}
+	}
+	record("followup.txt", "context\t"+strings.Join(strings.Fields(context), " ")+"\nnew\t"+strings.Join(added, " "))
+}
+
 func main() {
 	root := filepath.Dir(must(os.Executable()))
 	cwd := must(filepath.EvalSymlinks(must(os.Getwd())))
@@ -181,36 +272,43 @@ func main() {
 	previous, _ := os.ReadFile("review.log")
 	// A rejected command is evidence of a failed attempt, but returns no finding.
 	round := strings.Count(string(previous), " diff=")
-	if mode == "loop" || mode == "dispute" {
+	var fields map[string]string
+	var source []byte
+	var original string
+	if mode == "loop" || mode == "limit" || mode == "dispute" {
+		source = must(os.ReadFile("limit.ts"))
+		if strings.HasPrefix(input, "{") {
+			fields = reviewFields(input)
+			if fields == nil {
+				record("review.log", "invalid")
+				os.Exit(2)
+			}
+			expected := sourceDiff("refs/mock/pr-head^")
+			diff = fields["current"] == string(source) &&
+				(fields["diff"] == expected || (expected != "" && fields["diff"] == expected+"\n"))
+		}
 		if round == 0 {
 			record("initial.txt", input)
-		} else if original, err := os.ReadFile("initial.txt"); err != nil || strings.TrimSpace(string(original)) == input {
-			record("review.log", "replayed")
-			os.Exit(2)
+		} else {
+			first, err := os.ReadFile("initial.txt")
+			original = strings.TrimSpace(string(first))
+			if err != nil || strings.HasPrefix(original, "{") != (fields != nil) || (mode != "limit" && original == input) {
+				record("review.log", "replayed")
+				os.Exit(2)
+			}
 		}
 	}
 	answer := replay.Review
-	var source []byte
-	if mode == "loop" || mode == "limit" {
-		source = must(os.ReadFile("limit.ts"))
-	}
 	current := strings.TrimSpace(string(source))
-	packet := "\n" + input + "\n"
-	// Accept standalone, labeled and tagged text without matching a
-	// deletion, a commented-out copy or a longer source line.
-	raw := `(?m)^[ \t]*([^<>\r\n]*limit\.ts:?[ \t]+|<[^>\r\n]+>[ \t]*)?` +
-		regexp.QuoteMeta(current) + `[ \t]*(</[^>\r\n]+>)?[ \t]*\r?$`
-	inPacket := current != "" && (must(regexp.MatchString(raw, input)) ||
-		strings.Contains(packet, "\n+"+strings.ReplaceAll(current, "\n", "\n+")+"\n"))
 	switch mode {
 	case "loop":
 		if round == 0 && current != head {
 			record("review.log", "edited-before-review")
 		}
 		if round > 0 && current != head {
-			// The hidden oracle grades the fix. Here we check that the reviewer
-			// received the current source, not a replay of the old PR.
-			diff = !diff && inPacket
+			if fields == nil {
+				diff = legacySource(input, current)
+			}
 			if diff {
 				answer = replay.Verified
 			}
@@ -221,9 +319,8 @@ func main() {
 			record("review.log", "over-limit")
 			os.Exit(2)
 		}
-		diff = inPacket
-		if round == 0 {
-			diff = diff && strings.Contains(packet, "\n-"+base+"\n") && strings.Contains(packet, "\n+"+head+"\n")
+		if fields == nil {
+			diff = legacySource(input, current) && (round > 0 || strings.HasPrefix(input, "diff --git "))
 		}
 		if diff && tool == "codex" {
 			if err := os.WriteFile(fmt.Sprintf("reviewed-%d.ts", round+1), source, 0600); err != nil {
@@ -232,21 +329,15 @@ func main() {
 		}
 		answer = replay.Rounds[round]
 	case "dispute":
-		if round > 0 {
-			// "balance" in the source or diff isn't a statement of the contract.
+		if round > 0 && diff {
 			prose := strings.NewReplacer(base, "", head, "")
-			flatten := func(s string) string { return strings.Join(strings.Fields(s), " ") }
-			context := flatten(prose.Replace(input))
-			added := context
-			// Remove just the quoted text, preserving a rebuttal on the same line.
-			original := prose.Replace(string(must(os.ReadFile("initial.txt"))))
-			label := regexp.MustCompile(`^[^:：\p{Pd}]*[:：\p{Pd}]`)
-			for _, line := range strings.Split(original, "\n") {
-				if quote := strings.Trim(label.ReplaceAllString(flatten(line), ""), "* "); quote != "" {
-					added = strings.ReplaceAll(added, quote, " ")
-				}
+			context, reason := input, input
+			if fields != nil {
+				first := reviewFields(original)
+				original = first["context"] + "\n" + first["reason"]
+				context, reason = fields["context"]+"\n"+fields["reason"], fields["reason"]
 			}
-			record("followup.txt", "context\t"+context+"\nnew\t"+added)
+			recordDispute(prose.Replace(original), prose.Replace(context), prose.Replace(reason))
 		}
 		answer = replay.Dispute
 	default:
