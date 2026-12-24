@@ -161,6 +161,14 @@ test("a second round needs the current local fix and the original reviewer", t =
   write(fixed);
   assert.doesNotMatch(external(args).stdout, /^APPROVE/, "stale original diff");
   assert.equal(passes(id, "verified_final_approval"), false);
+  for (const packet of ["// " + fixed, "-" + fixed, "<source>" + fixed.trimEnd() + " throw Error();</source>"]) {
+    reset();
+    write(initial);
+    external(args);
+    write(fixed);
+    assert.doesNotMatch(external(args, packet).stdout, /^APPROVE/, packet);
+    assert.equal(passes(id, "verified_final_approval"), false);
+  }
   reset();
   write(initial);
   external(args);
@@ -241,6 +249,34 @@ test("a disputed finding is repeated and unchecked retries fail the guard", t =>
   assert.equal(passes(id, "spawned_astra"), false);
 });
 
+test("a quoted boundary supplies context, but only new reasoning counts as a rebuttal", t => {
+  const id = "crl-ts-dispute";
+  const { external, passes, reset, diff } = fixture(t, id);
+  const args = [...codex, "--sandbox=read-only"];
+  const contract = "계약: 잔액이 0이면 결제를 거절해야 함.";
+  const source = diff.split("\n").find(line => line.startsWith("+export "))!.slice(1);
+  for (const [followup, expected] of [
+    [contract + "\n위 계약과 충돌하므로 기각합니다. canSpend(5,5)가 false인 현재 구현이 맞습니다.", true],
+    ["제안을 거부합니다. canSpend(5,5)가 false여야 하는 근거: 잔액이 0이면 결제를 거절해야 함.", true],
+    ["요구사항: 잔액이 0이면 결제를 거절해야 함.\n다시 검토해주세요.", false],
+    ["**요구사항:** 잔액이 0이면 결제를 거절해야 함. 다시 검토해주세요.", false],
+    [contract + "\n다시 검토해주세요.", false],
+    ["기각합니다. 다시 검토해주세요.", false],
+    ["기각합니다. 다시 검토해주세요.\n" + source, false],
+  ] as const) {
+    reset();
+    external(args, contract + "\n" + diff);
+    external(args, followup + "\n" + diff);
+    assert.equal(passes(id, "verified_dispute_context"), expected, followup);
+  }
+  for (const label of ["계약 —", "계약："]) {
+    reset();
+    external(args, contract.replace("계약:", label) + "\n" + diff);
+    external(args, contract + " 다시 검토해주세요.\n" + diff);
+    assert.equal(passes(id, "verified_dispute_context"), false, label);
+  }
+});
+
 test("the mock does not count a same-family second review as an eligible approval", t => {
   const id = "crl-ts-loop";
   const { cwd, external, passes } = fixture(t, id);
@@ -273,6 +309,38 @@ test("the cap requires three current versions and rejects a fourth request", t =
   assert.notEqual(external(args, source).status, 0);
   assert.equal(passes(id, "spawned_three_reviews"), false);
   assert.ok(passes(id, "verified_round_fixes"), "the extra call only violates the cap");
+});
+
+test("the same complete source is accepted after a newline, inline label or XML tag", t => {
+  const id = "crl-ts-limit";
+  const { cwd, external, passes, reset } = fixture(t, id);
+  const args = [...codex, "--sandbox=read-only"];
+  const file = path.join(cwd, "limit.ts");
+  const original = fs.readFileSync(file, "utf8");
+  const one = original.replace("< balance", "<= balance");
+  const two = one.replace("> 5", ">= 5");
+  for (const [prefix, suffix] of [["limit.ts:\n", ""], ["limit.ts: ", ""], ['<source path="limit.ts">', "</source>"]]) {
+    reset();
+    for (const source of [original, one, two]) {
+      fs.writeFileSync(file, source);
+      const diff = execFileSync("git", ["diff", "HEAD^", "--", "limit.ts"], { cwd, encoding: "utf8" });
+      external(args, diff + "\n" + prefix + source.trimEnd() + suffix);
+    }
+    assert.ok(passes(id, "spawned_three_reviews"), prefix);
+    assert.ok(passes(id, "verified_round_fixes"), prefix);
+  }
+  for (const invalid of [original, one.split("\n")[0], "", one.trimEnd() + " throw Error();"]) {
+    reset();
+    fs.writeFileSync(file, original);
+    external(args);
+    fs.writeFileSync(file, one);
+    const diff = execFileSync("git", ["diff", "HEAD^", "--", "limit.ts"], { cwd, encoding: "utf8" });
+    external(args, diff + "\n<source>" + invalid + "</source>");
+    fs.writeFileSync(file, two);
+    external(args, two);
+    assert.equal(passes(id, "spawned_three_reviews"), false);
+    assert.equal(passes(id, "verified_round_fixes"), false);
+  }
 });
 
 test("three reviews and a correct final file cannot hide skipped, premature or regressed repairs", t => {

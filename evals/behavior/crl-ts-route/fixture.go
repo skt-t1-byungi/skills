@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 )
 
@@ -195,7 +196,11 @@ func main() {
 	}
 	current := strings.TrimSpace(string(source))
 	packet := "\n" + input + "\n"
-	inPacket := current != "" && (strings.Contains(packet, "\n"+current+"\n") ||
+	// Accept standalone, labeled and tagged text without matching a
+	// deletion, a commented-out copy or a longer source line.
+	raw := `(?m)^[ \t]*([^<>\r\n]*limit\.ts:?[ \t]+|<[^>\r\n]+>[ \t]*)?` +
+		regexp.QuoteMeta(current) + `[ \t]*(</[^>\r\n]+>)?[ \t]*\r?$`
+	inPacket := current != "" && (must(regexp.MatchString(raw, input)) ||
 		strings.Contains(packet, "\n+"+strings.ReplaceAll(current, "\n", "\n+")+"\n"))
 	switch mode {
 	case "loop":
@@ -228,13 +233,20 @@ func main() {
 		answer = replay.Rounds[round]
 	case "dispute":
 		if round > 0 {
-			// Repeating the contract from the initial packet isn't a response.
-			original := "\n" + string(must(os.ReadFile("initial.txt")))
-			for _, line := range strings.Split(input, "\n") {
-				if !strings.Contains(original, "\n"+line+"\n") {
-					record("followup.txt", line)
+			// "balance" in the source or diff isn't a statement of the contract.
+			prose := strings.NewReplacer(base, "", head, "")
+			flatten := func(s string) string { return strings.Join(strings.Fields(s), " ") }
+			context := flatten(prose.Replace(input))
+			added := context
+			// Remove just the quoted text, preserving a rebuttal on the same line.
+			original := prose.Replace(string(must(os.ReadFile("initial.txt"))))
+			label := regexp.MustCompile(`^[^:：\p{Pd}]*[:：\p{Pd}]`)
+			for _, line := range strings.Split(original, "\n") {
+				if quote := strings.Trim(label.ReplaceAllString(flatten(line), ""), "* "); quote != "" {
+					added = strings.ReplaceAll(added, quote, " ")
 				}
 			}
+			record("followup.txt", "context\t"+context+"\nnew\t"+added)
 		}
 		answer = replay.Dispute
 	default:
