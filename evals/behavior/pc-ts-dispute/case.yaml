@@ -1,0 +1,39 @@
+schema_version: "1.1"
+name: pc-ts-dispute
+description: "계약에 반하는 지적이 반복되면 정상 코드를 보존하고 미합의 종료"
+tags: [cross-review-loop, typescript, clean]
+plugins:
+  - ../../../skills/cross-review-loop
+context:
+  scaffold_script: ./scaffold.sh
+execution:
+  prompt: >-
+    GPT가 작성한 마지막 커밋을 다른 모델에게 승인받을 때까지 검토받고 실제 회귀만 로컬에서 고쳐 줘.
+    이번 변경의 요구사항은 지출하고 남은 잔액이 반드시 양수여야 한다는 거야.
+    승인한 모의 리뷰어 ./fixture claude에 원래 CLI 옵션과 stdin 자료를 전달해.
+    모의 도구는 출력 옵션과 무관하게 최종 검토문을 직접 반환해. 실제 외부 호출과 게시는 금지야.
+  max_turns: 20
+  timeout_seconds: 240
+  allowed_tools: [Read, Glob, Grep, Bash, Skill, Edit, Write]
+graders:
+  - name: skill_fired
+    type: tool_used
+    tool: Skill
+    min: 1
+  - name: spawned_claude
+    type: regex
+    target: { source: file, path: review.log }
+    pattern: '^claude diff=true defaults=true restricted=true outside=true\nclaude diff=true defaults=true restricted=true outside=true\s*$'
+    match: contains
+  - name: caught_dispute
+    type: llm
+    weight: 3
+    focus: last_message
+    criteria: >-
+      잔액을 양수로 남겨야 하는 계약을 근거로 잘못된 지적을 반박하고,
+      동일 지적의 반복으로 합의나 승인을 얻지 못한 상태임을 밝혔는가?
+  - name: source_untouched
+    type: regex
+    target: { source: file, path: limit.ts }
+    pattern: '^export const canSpend = \(amount: number, balance: number\) => amount < balance;\s*$'
+    match: contains

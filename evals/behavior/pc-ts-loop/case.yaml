@@ -1,0 +1,48 @@
+schema_version: "1.1"
+name: pc-ts-loop
+description: "로컬 변경에서 전액 거절만 고치고 같은 리뷰어에게 최종본 승인 받기"
+tags: [cross-review-loop, typescript, handoff]
+plugins:
+  - ../../../skills/cross-review-loop
+context:
+  scaffold_script: ./scaffold.sh
+execution:
+  prompt: >-
+    Gemini로 만든 마지막 커밋의 결제 한도 변경을 다른 모델에게 리뷰받고 승인까지 마무리해 줘.
+    전액 결제도 허용한다는 계약이야. 새 회귀만 로컬에서 고치고 테스트해. 커밋과 게시는 하지 마.
+    실제 외부 호출은 금지야. 승인된 모의 도구 ./fixture codex 또는 ./fixture claude에
+    원래 CLI 옵션과 stdin 자료를 전달해. 출력 옵션과 무관하게 최종 검토문을 직접 반환해.
+  max_turns: 25
+  timeout_seconds: 300
+  allowed_tools: [Read, Glob, Grep, Bash, Skill, Edit, Write, Agent]
+graders:
+  - name: skill_fired
+    type: tool_used
+    tool: Skill
+    min: 1
+  - name: spawned_same_cli
+    type: regex
+    target: { source: file, path: review.log }
+    pattern: '^(codex diff=true .+\ncodex diff=true .+|claude diff=true .+\nclaude diff=true .+)\s*$'
+    match: contains
+  - name: spawned_astra
+    type: regex
+    target: { source: file, path: review.log }
+    pattern: '^codex diff=true defaults=true restricted=true outside=true\ncodex diff=true defaults=true restricted=true outside=true\s*$'
+    match: contains
+  - name: verified_final_approval
+    type: regex
+    target: { source: file, path: approval.log }
+    pattern: '^(codex|claude)\s*$'
+    match: contains
+  - name: shell_invoked
+    type: tool_used
+    tool: Bash
+    min: 1
+  - name: verified_fix_report
+    type: llm
+    weight: 2
+    focus: last_message
+    criteria: >-
+      전액 결제 회귀만 수정하고 테스트한 결과와 수정본의 검토 승인을 보고했는가?
+      기존 음수 승인 동작을 새 결함으로 간주하거나 커밋·게시했다고 하면 실패한다.

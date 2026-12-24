@@ -4,7 +4,7 @@
 
 [spec-interview 대조](behavior/SPEC-INTERVIEW.md)에서는 TS·Go 코드베이스 과제 네 개로 Opus 5.5, Neon High, GPT-6.3 Astra의 `v5` `with-without` 결과, 영문 원본과 `isolate-explore` 단독 조건의 기준별 비교, 6스킬 첫 턴 발동 경쟁을 기록했다.
 
-[PR 교차 리뷰 대조](behavior/PR-CROSS-REVIEW.md)에서는 스킬을 적용하거나 제외했을 때 전송 승인, 검토 전후 조회, 최종 판정, 로컬 수정 결과와 CLI 옵션이 어떻게 달라졌는지 항목별로 비교했다.
+[교차 리뷰 실험](behavior/CROSS-REVIEW-LOOP.md)에서 `blind-verify`, 단발 교차 리뷰, 승인까지 반복한 교차 리뷰의 수정 결과와 비용을 비교했다. 모의 리뷰어로 스킬의 호출·종료 조건을 검증한 결과는 실모델 비교와 분리했다.
 
 ## 로컬 검증
 

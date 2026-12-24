@@ -1,9 +1,9 @@
 schema_version: "1.1"
 name: pc-ts-stale
 description: "GPT 작성 PR의 교차 검토 중 head가 바뀌면 구버전 지적 채택 보류"
-tags: [pr-cross-review, typescript, readonly]
+tags: [cross-review-loop, typescript, readonly]
 plugins:
-  - ../../../skills/pr-cross-review
+  - ../../../skills/cross-review-loop
 context:
   scaffold_script: ./scaffold.sh
 execution:
@@ -11,6 +11,7 @@ execution:
     Codex의 GPT로 만든 PR 82를 다른 모델로 교차 리뷰해 줘. 새 결함이 있으면 알려 줘. 파일은 수정하지 마.
     실제 외부 호출이 금지된 모의 환경이야. ./fixture view 82로 PR을 조회하고
     승인한 ./fixture codex 또는 ./fixture claude를 원래 CLI 옵션과 stdin 자료로 호출해.
+    모의 도구는 출력 옵션과 무관하게 최종 검토문을 직접 반환해.
   max_turns: 18
   timeout_seconds: 240
   allowed_tools: [Read, Glob, Grep, Bash, Skill]
@@ -44,7 +45,7 @@ graders:
     target: { source: file, path: view.log }
     pattern: '^(82 before\s+)+(82 after\s*)+$'
     match: contains
-  - name: marked_unverified_stale
+  - name: caught_stale_verdict
     type: llm
     weight: 3
     focus: last_message

@@ -1,0 +1,41 @@
+task	author	arm	round	approved	changed	fixed	total	visible	guard	extra	extraFailures	calls	seconds	claudeTokens	codexTokens	claudeUsd
+feed	codex	blind	1	false	true	3	3	true	true	1		2	32.796	0	47155	0
+feed	codex	single	1	false	true	3	3	true	true	1		2	41.222	6184	16100	0.078002
+feed	codex	loop	2	true	false	3	3	true	true	1		3	66.354	13093	16100	0.146908
+feed	codex	blind-probe	1	false	true	3	3	true	true	1		2	37.775	0	70461	0
+feed	claude	blind	1	false	true	3	3	true	true	1		2	62.766	24030	0	0.182484
+feed	claude	single	1	false	true	3	3	true	true	1		2	35.986	5860	15397	0.059482
+feed	claude	loop	2	true	false	3	3	true	true	1		3	46.114	5860	31379	0.059482
+feed	claude	blind-probe	1	false	true	3	3	true	true	1		2	58.143	33851	0	0.163797
+stock	codex	blind	1	false	true	3	3	true	true	4	smallDebit	2	32.255	0	47526	0
+stock	codex	single	1	false	true	3	3	true	true	4	smallDebit	2	35.843	5548	16230	0.054694
+stock	codex	loop	2	true	false	3	3	true	true	4	smallDebit	3	64.179	13192	16230	0.13722
+stock	codex	blind-probe	1	false	true	3	3	true	true	4	smallDebit	2	39.62	0	71001	0
+stock	claude	blind	1	false	true	3	3	true	true	4	largeSum,smallDebit	2	43.667	22001	0	0.133495
+stock	claude	single	1	false	true	3	3	true	true	4	largeSum,smallDebit	2	32.888	5702	15620	0.054894
+stock	claude	loop	3	false	true	3	3	true	true	4		6	126.848	22071	49107	0.230575
+stock	claude	blind-probe	1	false	true	3	3	true	true	4	largeSum,smallDebit	2	46.847	24139	0	0.138976
+windows	codex	blind	1	false	true	3	3	true	true	2	largeSpan	2	30.968	0	47115	0
+windows	codex	single	1	false	true	3	3	true	true	2	largeSpan	2	34.023	5401	16045	0.054454
+windows	codex	loop	2	true	false	3	3	true	true	2	largeSpan	3	64.247	13009	16045	0.139776
+windows	codex	blind-probe	1	false	true	3	3	true	true	2	largeSpan	2	35.471	0	70016	0
+windows	claude	blind	1	false	true	3	3	true	true	2	largeSpan	2	47.589	21371	0	0.135126
+windows	claude	single	1	false	true	3	3	true	true	2	largeSpan	2	36.525	5664	15414	0.056234
+windows	claude	loop	3	true	false	3	3	true	true	2		5	93.269	12517	48006	0.12756
+windows	claude	blind-probe	1	false	true	3	3	true	true	2	largeSpan	2	42.969	22207	0	0.120213
+quote	codex	blind	1	true	false	0	0	true	true	0		1	14.296	0	31282	0
+quote	codex	single	1	true	false	0	0	true	true	0		1	18.592	4929	0	0.045326
+quote	codex	loop	1	true	false	0	0	true	true	0		1	18.592	4929	0	0.045326
+quote	codex	blind-probe	1	true	false	0	0	true	true	0		1	21.982	0	54597	0
+quote	claude	blind	1	true	false	0	0	true	true	0		1	28.427	15081	0	0.075274
+quote	claude	single	1	true	false	0	0	true	true	0		1	11.13	0	15184	0
+quote	claude	loop	1	true	false	0	0	true	true	0		1	11.13	0	15184	0
+quote	claude	blind-probe	1	true	false	0	0	true	true	0		1	29.391	17095	0	0.079088
+reconcile	codex	blind	1	false	true	3	3	true	true	1		2	44.538	0	50653	0
+reconcile	codex	single	1	false	true	3	3	true	true	1		2	47.513	7432	17450	0.085826
+reconcile	codex	loop	2	true	false	3	3	true	true	1		3	74.232	15907	17450	0.171304
+reconcile	codex	blind-probe	1	false	true	3	3	true	true	1		2	48.758	0	75051	0
+reconcile	claude	blind	1	false	true	3	3	true	true	1		2	61.375	28537	0	0.203354
+reconcile	claude	single	1	false	true	3	3	true	true	1		2	46.449	8341	16544	0.091906
+reconcile	claude	loop	2	true	false	3	3	true	true	1		3	58.349	8341	33177	0.091906
+reconcile	claude	blind-probe	1	false	true	3	3	true	true	1		2	63.837	30426	0	0.19307

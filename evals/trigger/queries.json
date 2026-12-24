@@ -590,21 +590,21 @@
   {
     "id": "pr-cross-claude",
     "query": "Claude가 작성한 열린 PR 41을 Codex로 교차 리뷰받아 줘. 수정은 하지 마.",
-    "expected_skill": "pr-cross-review",
+    "expected_skill": "cross-review-loop",
     "case": null,
     "source": "합성: 작성자와 다른 리뷰어 지정"
   },
   {
     "id": "pr-cross-agy",
     "query": "Codex로 만든 PR 57을 agy의 Gemini에게 한 번 더 검토받고 유효한 지적을 알려줘.",
-    "expected_skill": "pr-cross-review",
+    "expected_skill": "cross-review-loop",
     "case": null,
     "source": "합성: agy 리뷰어 명시"
   },
   {
     "id": "pr-cross-ready",
     "query": "이번 세션에서 결제 로직 구현하고 방금 정식 PR을 열었어. 승인한 다른 모델로 교차 리뷰해 줘.",
-    "expected_skill": "pr-cross-review",
+    "expected_skill": "cross-review-loop",
     "case": null,
     "source": "합성: PR 생성 직후"
   },
@@ -635,5 +635,26 @@
     "expected_skill": "blind-verify",
     "case": null,
     "source": "합성: 재귀 호출 방지"
+  },
+  {
+    "id": "cross-local-loop",
+    "query": "아직 커밋 전이야. 내가 Claude로 고친 변경을 Codex와 교차 리뷰해서 승인까지 수정해 줘.",
+    "expected_skill": "cross-review-loop",
+    "case": null,
+    "source": "합성: PR 없이 교차 검토"
+  },
+  {
+    "id": "cross-branch-loop",
+    "query": "이 브랜치를 GPT가 만들었어. Opus에게 검토받고 지적을 고쳐서 승인까지 반복해 줘.",
+    "expected_skill": "cross-review-loop",
+    "case": null,
+    "source": "합성: PR 없이 교차 검토"
+  },
+  {
+    "id": "cross-commit-once",
+    "query": "방금 커밋을 다른 계열 모델에 한 번만 검토받아 줘. 수정하지 마.",
+    "expected_skill": "cross-review-loop",
+    "case": null,
+    "source": "합성: PR 없이 교차 검토"
   }
 ]

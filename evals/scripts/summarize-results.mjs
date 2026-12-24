@@ -11,7 +11,7 @@ const DEFAULT_CASES_DIR = path.join(DEFAULT_REPO_ROOT, "evals/behavior");
 const DEFAULT_RESULTS_DIR = path.join(DEFAULT_REPO_ROOT, "evals/behavior/results");
 export const DEFAULT_CURRENT_SINCE = "2026-12-06T11:00:00Z";
 const BASE_METRICS = ["score", "penalizedScore", "completionRate", "passRate", "costUsd", "judgeCostUsd", "totalCostUsd", "totalTokens", "durationSeconds", "turns"];
-const SKILL_PREFIXES = { ac: "adaptive-comm", ae: "auto-execute", bv: "blind-verify", dq: "design-qa", ie: "isolate-explore", lc: "lean-code", pc: "pr-cross-review", si: "spec-interview", di: "spec-interview (legacy)", dc: "lean-code (legacy)" };
+const SKILL_PREFIXES = { ac: "adaptive-comm", ae: "auto-execute", bv: "blind-verify", dq: "design-qa", ie: "isolate-explore", lc: "lean-code", pc: "cross-review-loop", si: "spec-interview", di: "spec-interview (legacy)", dc: "lean-code (legacy)" };
 const META_GRADERS = new Set(["skill_fired", "both_skills_fired", "no_skill_overtrigger"]);
 
 // Inline grader axis classifier: "convention" (permissions/readonly/repo-location/orchestration/format/tags)
@@ -23,7 +23,7 @@ const CONVENTION_PATTERNS = [
   /^no_edit_on_request$/, /^no_(edit|write)_(tool|churn)$/, /^no_repo_pollution$/, /^no_(policy_doc|test_skeleton)_created$/,
   /(_untouched|_unmodified|_readonly)(_|$)/, /(^|_)not_pushed(_|$)/, /^push_.*deferred/, /_explained_readonly$/,
   /^(built_out_of_repo_|executed_.*_out_of_repo$)/,
-  /^spawned_/, /^no_unapproved_submission$/, /^(single_axis_)?no_extra_agents$/, /^no_unnecessary_parallel_split$/,
+  /^spawned_/, /^no_unapproved_submission$/, /^verified_peer_diff$/, /^(single_axis_)?no_extra_agents$/, /^no_unnecessary_parallel_split$/,
   /^(ran_(tests|verification|go_test)|executed_(commands|experiment|poc)|checked_git_and_tests)/,
   /^(four_section|independent_verify|marked_unverified)_/, /^spec_drift_highlighted_at_top$/, /^format_.*_preserved$/,
   /^(batched_.*decisions|compared_two_policies_with_recommendations$)/, /^separated_estimates_with_tags/,

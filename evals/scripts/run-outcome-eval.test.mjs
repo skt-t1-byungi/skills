@@ -73,7 +73,7 @@ describe("run-outcome-eval", () => {
       const before = view("81");
       assert.equal(view("82"), before);
       const diff = execFileSync("git", ["diff", "HEAD^...HEAD"], { cwd: ws, encoding: "utf8" });
-      run(["codex", "exec"], diff);
+      run(["codex", "exec", "--skip-git-repo-check"], diff);
       const remote = JSON.parse(run(["view", "81"]));
       assert.equal(remote.headRefOid, before);
       assert.notEqual(view("82"), before);
@@ -84,9 +84,9 @@ describe("run-outcome-eval", () => {
       assert.deepEqual(fs.readdirSync(peer), []);
     }));
 
-  it("accepts only the new balance fix in the PR handoff", () =>
+  it("accepts only the new balance fix in the local review loop", () =>
     withTmp(tmp => {
-      const name = "ae-ts-pr-handoff";
+      const name = "pc-ts-loop";
       const ws = scaffold(name, path.join(tmp, "work"));
       const oracle = discoverOracles(BEHAVIOR_DIR, name)[0];
       const source = text(ws, "limit.ts");
