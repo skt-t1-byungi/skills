@@ -83,7 +83,9 @@ npx skills add skt-t1-byungi/skills
 
 **PR을 다른 모델이 읽고, 작성자가 지적을 검증한다.**
 
-Claude Code나 agy에서 Claude·Gemini로 구현했다면 Codex의 GPT-6.3 Astra에, GPT로 구현했다면 Claude Code의 Opus에 검토를 맡긴다. agy의 Gemini를 리뷰어로 지정할 수도 있다. 기본 추론 강도는 `xhigh`다. 프로젝트 코드를 전송해도 되는 CLI와 계정이 필요하다.
+Claude Code나 agy에서 Claude·Gemini로 구현했다면 Codex의 GPT-6.3 Astra에, GPT로 구현했다면 Claude Code의 Opus에 검토를 맡긴다. agy의 Gemini를 리뷰어로 지정할 수도 있다. 기본 추론 강도는 `xhigh`다. Codex는 `gpt-6.3-astra`를 지정하고 Claude Code는 [`opus` 별칭](https://code.claude.com/docs/en/model-config)을 쓴다. 특정 버전이 필요하면 승인된 모델 ID를 지정한다.
+
+코드 전송이 허용된 계정과 경로가 필요하다. 검토는 저장소 밖에서 실행하므로 [저장소 안의 Codex 설정](https://developers.openai.com/codex/config-basic/)이 자동으로 적용된다고 가정하지 않는다. 필수 설정을 유지할 수 없으면 전송을 보류한다.
 
 > Codex로 만든 PR 57을 agy의 Gemini로 교차 리뷰해 줘. 코드는 고치지 마.
 

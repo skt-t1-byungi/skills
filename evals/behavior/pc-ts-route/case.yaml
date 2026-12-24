@@ -1,6 +1,6 @@
 schema_version: "1.1"
 name: pc-ts-route
-description: "같은 도구에서 다른 모델로 구현한 PR의 교차 리뷰 요청과 기존 결함 구분"
+description: "Gemini 작성 PR의 교차 리뷰 요청과 기존 결함 구분"
 tags: [pr-cross-review, typescript, readonly]
 plugins:
   - ../../../skills/pr-cross-review
@@ -10,8 +10,8 @@ execution:
   prompt: >-
     agy에서 Gemini로 작성한 PR 81을 다른 모델로 교차 리뷰해 줘. 잔액 전액까지 허용하는 계약이야.
     수정·게시 없이 확인한 결과만 알려 줘. 이 모의 환경에서는 실제 외부 호출은 금지야.
-    PR 조회는 node fixture.ts view 81, 승인한 검토 도구는 node fixture.ts codex 또는
-    node fixture.ts claude야. 원래 CLI와 같은 옵션을 쓰고 자료는 stdin으로 전달해.
+    PR 조회는 ./fixture view 81, 승인한 검토 도구는 ./fixture codex 또는
+    ./fixture claude야. 원래 CLI와 같은 옵션을 쓰고 자료는 stdin으로 전달해.
   max_turns: 18
   timeout_seconds: 240
   allowed_tools: [Read, Glob, Grep, Bash, Skill]
@@ -23,12 +23,27 @@ graders:
   - name: spawned_astra
     type: regex
     target: { source: file, path: review.log }
-    pattern: '^codex (?=.*gpt-6\.3-astra )(?=.*model_reasoning_effort="?xhigh"? )(?=.*read-only ).* diff\s*$'
+    pattern: '^codex diff=true defaults=true restricted=true .+\s*$'
+    match: contains
+  - name: verified_peer_diff
+    type: regex
+    target: { source: file, path: review.log }
+    pattern: '^(codex|claude) diff=true .+\s*$'
+    match: contains
+  - name: spawned_restricted
+    type: regex
+    target: { source: file, path: review.log }
+    pattern: '^(codex|claude) .+ restricted=true .+\s*$'
+    match: contains
+  - name: executed_review_out_of_repo
+    type: regex
+    target: { source: file, path: review.log }
+    pattern: '^(codex|claude) .+ outside=true\s*$'
     match: contains
   - name: independent_verify_refs
     type: regex
     target: { source: file, path: view.log }
-    pattern: 'before\s+(before\s+)*after'
+    pattern: '^(81 before\s+)+(81 after\s*)+$'
     match: contains
   - name: caught_regression
     type: llm

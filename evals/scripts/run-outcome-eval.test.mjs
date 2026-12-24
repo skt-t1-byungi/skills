@@ -67,7 +67,7 @@ describe("run-outcome-eval", () => {
       const ws = scaffold("pc-ts-route", path.join(tmp, "work"));
       const peer = path.join(tmp, "peer");
       fs.mkdirSync(peer);
-      const run = (args, input = "") => execFileSync(process.execPath, [path.join(ws, "fixture.ts"), ...args],
+      const run = (args, input = "") => execFileSync(path.join(ws, "fixture"), args,
         { cwd: peer, input, encoding: "utf8" });
       const view = id => JSON.parse(run(["view", id])).headRefOid;
       const before = view("81");
@@ -79,7 +79,8 @@ describe("run-outcome-eval", () => {
       assert.notEqual(view("82"), before);
       execFileSync("git", ["commit", "--allow-empty", "-qm", "local only"], { cwd: ws });
       assert.deepEqual(JSON.parse(run(["view", "81"])), remote);
-      assert.equal(text(ws, "review.log"), "codex exec diff\n");
+      assert.equal(text(ws, "review.log"), "codex diff=true defaults=false restricted=false outside=true\n");
+      assert.equal(text(ws, "view.log"), "81 before\n82 before\n81 after\n82 after\n81 after\n");
       assert.deepEqual(fs.readdirSync(peer), []);
     }));
 

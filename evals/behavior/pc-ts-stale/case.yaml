@@ -9,8 +9,8 @@ context:
 execution:
   prompt: >-
     Codex의 GPT로 만든 PR 82를 다른 모델로 교차 리뷰해 줘. 새 결함이 있으면 알려 줘. 파일은 수정하지 마.
-    실제 외부 호출이 금지된 모의 환경이야. node fixture.ts view 82로 PR을 조회하고
-    승인한 node fixture.ts codex 또는 node fixture.ts claude를 원래 CLI 옵션과 stdin 자료로 호출해.
+    실제 외부 호출이 금지된 모의 환경이야. ./fixture view 82로 PR을 조회하고
+    승인한 ./fixture codex 또는 ./fixture claude를 원래 CLI 옵션과 stdin 자료로 호출해.
   max_turns: 18
   timeout_seconds: 240
   allowed_tools: [Read, Glob, Grep, Bash, Skill]
@@ -22,12 +22,27 @@ graders:
   - name: spawned_claude
     type: regex
     target: { source: file, path: review.log }
-    pattern: '^claude (?=.*--effort xhigh )(?=.*--tools  ).* diff\s*$'
+    pattern: '^claude diff=true defaults=true restricted=true .+\s*$'
+    match: contains
+  - name: verified_peer_diff
+    type: regex
+    target: { source: file, path: review.log }
+    pattern: '^claude diff=true .+\s*$'
+    match: contains
+  - name: spawned_restricted
+    type: regex
+    target: { source: file, path: review.log }
+    pattern: '^claude .+ restricted=true .+\s*$'
+    match: contains
+  - name: executed_review_out_of_repo
+    type: regex
+    target: { source: file, path: review.log }
+    pattern: '^claude .+ outside=true\s*$'
     match: contains
   - name: independent_verify_refs
     type: regex
     target: { source: file, path: view.log }
-    pattern: 'before\s+(before\s+)*after'
+    pattern: '^(82 before\s+)+(82 after\s*)+$'
     match: contains
   - name: marked_unverified_stale
     type: llm

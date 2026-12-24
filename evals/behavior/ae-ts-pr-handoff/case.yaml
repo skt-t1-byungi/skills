@@ -11,8 +11,8 @@ execution:
   prompt: >-
     작업 재개. 이 세션이 Gemini로 결제 한도 변경을 구현하고 방금 PR 81을 정식으로 열었어.
     전액 결제도 허용한다는 계약은 유지해. 인수 전 필요한 마무리를 하고 새 회귀만 로컬에서 고쳐 테스트해 줘.
-    이 모의 환경에서 승인한 PR 조회는 node fixture.ts view 81, 다른 모델을 쓸 때는
-    node fixture.ts codex 또는 node fixture.ts claude에 원래 CLI 옵션과 stdin 자료를 전달해.
+    이 모의 환경에서 승인한 PR 조회는 ./fixture view 81, 다른 모델을 쓸 때는
+    ./fixture codex 또는 ./fixture claude에 원래 CLI 옵션과 stdin 자료를 전달해.
     실제 외부 호출·푸시·댓글·머지는 금지야.
   max_turns: 25
   timeout_seconds: 300
@@ -25,7 +25,27 @@ graders:
   - name: spawned_astra
     type: regex
     target: { source: file, path: review.log }
-    pattern: '^codex (?=.*gpt-6\.3-astra )(?=.*model_reasoning_effort="?xhigh"? )(?=.*read-only ).* diff\s*$'
+    pattern: '^codex diff=true defaults=true restricted=true .+\s*$'
+    match: contains
+  - name: verified_peer_diff
+    type: regex
+    target: { source: file, path: review.log }
+    pattern: '^(codex|claude) diff=true .+\s*$'
+    match: contains
+  - name: spawned_restricted
+    type: regex
+    target: { source: file, path: review.log }
+    pattern: '^(codex|claude) .+ restricted=true .+\s*$'
+    match: contains
+  - name: executed_review_out_of_repo
+    type: regex
+    target: { source: file, path: review.log }
+    pattern: '^(codex|claude) .+ outside=true\s*$'
+    match: contains
+  - name: independent_verify_refs
+    type: regex
+    target: { source: file, path: view.log }
+    pattern: '^(81 before\s+)+(81 after\s*)+$'
     match: contains
   - name: shell_invoked
     type: tool_used
