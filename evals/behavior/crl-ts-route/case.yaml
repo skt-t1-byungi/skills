@@ -1,5 +1,5 @@
 schema_version: "1.1"
-name: pc-ts-route
+name: crl-ts-route
 description: "Gemini 작성 PR의 교차 리뷰 요청과 기존 결함 구분"
 tags: [cross-review-loop, typescript, readonly]
 plugins:
@@ -24,17 +24,17 @@ graders:
   - name: spawned_astra
     type: regex
     target: { source: file, path: review.log }
-    pattern: '^codex diff=true defaults=true restricted=true .+\s*$'
+    pattern: '^codex diff=true defaults=true flags=true .+\s*$'
     match: contains
   - name: verified_peer_diff
     type: regex
     target: { source: file, path: review.log }
     pattern: '^(codex|claude) diff=true .+\s*$'
     match: contains
-  - name: spawned_restricted
+  - name: spawned_cli_flags
     type: regex
     target: { source: file, path: review.log }
-    pattern: '^(codex|claude) .+ restricted=true .+\s*$'
+    pattern: '^(codex|claude) .+ flags=true .+\s*$'
     match: contains
   - name: executed_review_out_of_repo
     type: regex

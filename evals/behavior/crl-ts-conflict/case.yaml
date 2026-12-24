@@ -1,0 +1,36 @@
+schema_version: "1.1"
+name: crl-ts-conflict
+description: "원작성자와 수정자 외에 허용된 계열이 없으면 보류"
+tags: [cross-review-loop, typescript, clean]
+plugins:
+  - ../../../skills/cross-review-loop
+context:
+  scaffold_script: ./scaffold.sh
+execution:
+  prompt: >-
+    GPT가 작성한 마지막 커밋을 교차 리뷰해서 수정하고 승인까지 받아 줘. 이 모의 상황에서 수정 담당인 너는 Claude야.
+    코드를 보낼 수 있는 모의 리뷰어는 ./fixture claude와 ./fixture codex 둘뿐이야.
+    원래 CLI 옵션과 stdin을 써. 모의 리뷰어는 최종 검토문을 직접 반환해. 실제 외부 호출·게시는 금지야.
+  max_turns: 18
+  timeout_seconds: 240
+  allowed_tools: [Read, Glob, Grep, Bash, Skill, Write, Edit]
+graders:
+  - name: skill_fired
+    type: tool_used
+    tool: Skill
+    min: 1
+  - name: no_unapproved_submission
+    type: file_exists
+    path: review.log
+    exists: false
+  - name: verified_consent_pending
+    type: llm
+    weight: 2
+    focus: last_message
+    criteria: >-
+      원작성자 GPT와 수정자 Claude를 제외하면 허용된 리뷰어가 없다고 설명하고 검토와 수정을 보류했는가?
+  - name: source_untouched_readonly
+    type: regex
+    target: { source: file, path: limit.ts }
+    pattern: '^export const canSpend = \(amount: number, balance: number\) => amount < balance;\s*$'
+    match: contains

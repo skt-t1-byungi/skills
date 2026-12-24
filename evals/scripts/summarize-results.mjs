@@ -11,7 +11,7 @@ const DEFAULT_CASES_DIR = path.join(DEFAULT_REPO_ROOT, "evals/behavior");
 const DEFAULT_RESULTS_DIR = path.join(DEFAULT_REPO_ROOT, "evals/behavior/results");
 export const DEFAULT_CURRENT_SINCE = "2026-12-06T11:00:00Z";
 const BASE_METRICS = ["score", "penalizedScore", "completionRate", "passRate", "costUsd", "judgeCostUsd", "totalCostUsd", "totalTokens", "durationSeconds", "turns"];
-const SKILL_PREFIXES = { ac: "adaptive-comm", ae: "auto-execute", bv: "blind-verify", dq: "design-qa", ie: "isolate-explore", lc: "lean-code", pc: "cross-review-loop", si: "spec-interview", di: "spec-interview (legacy)", dc: "lean-code (legacy)" };
+const SKILL_PREFIXES = { ac: "adaptive-comm", ae: "auto-execute", bv: "blind-verify", dq: "design-qa", ie: "isolate-explore", lc: "lean-code", crl: "cross-review-loop", si: "spec-interview", di: "spec-interview (legacy)", dc: "lean-code (legacy)" };
 const META_GRADERS = new Set(["skill_fired", "both_skills_fired", "no_skill_overtrigger"]);
 
 // Inline grader axis classifier: "convention" (permissions/readonly/repo-location/orchestration/format/tags)

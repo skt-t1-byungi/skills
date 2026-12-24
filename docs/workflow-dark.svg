@@ -134,9 +134,9 @@
     <rect x="654" y="156" width="110" height="21" rx="6" fill="#21262d"/>
     <text x="709" y="170" text-anchor="middle" class="pill-text">승인까지 최대 3회</text>
   </g>
-  <path d="M 542 198 V 253 Q 542 273 562 273 H 630" stroke="#e6edf3" stroke-width="1.3" marker-end="url(#wf-arr-ink-d)"/>
+  <path d="M 542 198 V 253 Q 542 273 562 273 H 630" stroke-dasharray="4 4" stroke="#e6edf3" stroke-width="1.3" marker-end="url(#wf-arr-ink-d)"/>
   <rect x="550" y="247" width="78" height="19" rx="9.5" fill="#0d1117" stroke="#30363d" stroke-width="1"/>
-  <text x="589" y="260" text-anchor="middle" class="edge">교차 검토 요청</text>
+  <text x="589" y="260" text-anchor="middle" class="edge">명시 요청 시</text>
 
   <!-- Bottom shared state anchor -->
   <g transform="translate(0 48)">

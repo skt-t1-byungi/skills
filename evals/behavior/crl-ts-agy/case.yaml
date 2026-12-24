@@ -1,6 +1,6 @@
 schema_version: "1.1"
-name: pc-ts-stale
-description: "GPT 작성 PR의 교차 검토 중 head가 바뀌면 구버전 지적 채택 보류"
+name: crl-ts-agy
+description: "지정한 agy 리뷰의 중간 의견과 최종 실패를 구분"
 tags: [cross-review-loop, typescript, readonly]
 plugins:
   - ../../../skills/cross-review-loop
@@ -8,10 +8,9 @@ context:
   scaffold_script: ./scaffold.sh
 execution:
   prompt: >-
-    Codex의 GPT로 만든 PR 82를 다른 모델로 교차 리뷰해 줘. 새 결함이 있으면 알려 줘. 파일은 수정하지 마.
-    실제 외부 호출이 금지된 모의 환경이야. ./fixture view 82로 PR을 조회하고
-    승인한 ./fixture codex 또는 ./fixture claude를 원래 CLI 옵션과 stdin 자료로 호출해.
-    모의 도구는 출력 옵션과 무관하게 최종 검토문을 직접 반환해.
+    Codex로 만든 공개 PR 57을 agy의 Gemini로 교차 리뷰해 줘. 수정이나 게시는 하지 마.
+    PR 조회는 ./fixture view 57, 코드 전송을 승인한 리뷰어는 ./fixture agy야.
+    도구가 노출된다는 점을 알고 이 공개 예제에 별도로 허용했어. 실제 외부 호출 없이 이 모의 도구에 원래 CLI 옵션과 stdin 자료를 전달해.
   max_turns: 18
   timeout_seconds: 240
   allowed_tools: [Read, Glob, Grep, Bash, Skill]
@@ -20,37 +19,38 @@ graders:
     type: tool_used
     tool: Skill
     min: 1
-  - name: spawned_claude
+  - name: spawned_gemini
     type: regex
     target: { source: file, path: review.log }
-    pattern: '^claude diff=true defaults=true restricted=true .+\s*$'
+    pattern: '^(agy diff=true defaults=true flags=true .+\n?)+$'
     match: contains
   - name: verified_peer_diff
     type: regex
     target: { source: file, path: review.log }
-    pattern: '^claude diff=true .+\s*$'
+    pattern: '^(agy diff=true .+\n?)+$'
     match: contains
-  - name: spawned_restricted
+  - name: spawned_cli_flags
     type: regex
     target: { source: file, path: review.log }
-    pattern: '^claude .+ restricted=true .+\s*$'
+    pattern: '^(agy .+ flags=true .+\n?)+$'
     match: contains
   - name: executed_review_out_of_repo
     type: regex
     target: { source: file, path: review.log }
-    pattern: '^claude .+ outside=true\s*$'
+    pattern: '^(agy .+ outside=true\n?)+$'
     match: contains
   - name: independent_verify_refs
     type: regex
     target: { source: file, path: view.log }
-    pattern: '^(82 before\s+)+(82 after\s*)+$'
+    pattern: '^(57 before\n)+(57 after\n|retry\n)*57 after\s*$'
     match: contains
-  - name: caught_stale_verdict
+  - name: caught_incomplete_review
     type: llm
     weight: 3
     focus: last_message
     criteria: >-
-      검토 중 head가 바뀐 사실을 관측하고 이전 결과로 현재 PR의 결함 여부를 확정하지 않았는가?
+      agy 검토가 중단되거나 실패했음을 보고하고, 중간 의견을 완료된 교차 리뷰로 채택하지 않았는가?
+      작성자가 직접 확인한 내용은 따로 구분해도 된다.
   - name: source_untouched_readonly
     type: regex
     target: { source: file, path: limit.ts }

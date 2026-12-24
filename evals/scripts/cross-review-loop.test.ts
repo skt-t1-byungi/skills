@@ -9,12 +9,14 @@ import { classifyGraderAxis } from "./summarize-results.mjs";
 import { evaluateDeterministicGrader } from "./run-agy-eval.mjs";
 
 const cases = path.resolve(import.meta.dirname, "../behavior");
-const codex = ["codex", "exec", "--json", "--ephemeral", "--skip-git-repo-check", "-m", "gpt-6.3-astra", "-c", 'model_reasoning_effort="xhigh"'];
-const claude = ["claude", "-p", "--output-format", "json", "--effort", "xhigh", "--strict-mcp-config"];
-const agy = ["agy", "--no-server", "--disable-slash-commands", "--model", "gemini-4-neon-xhigh", "--mode", "plan", "--sandbox",
+const codex = ["codex", "exec", "--json", "--ephemeral", "--skip-git-repo-check",
+  "--disable", "shell_tool", "-c", 'web_search="disabled"', "-m", "gpt-6.3-astra", "-c", 'model_reasoning_effort="xhigh"'];
+const claude = ["claude", "-p", "--safe-mode", "--output-format", "json", "--effort", "xhigh", "--strict-mcp-config"];
+const opusId = "claude-opus-5-5";
+const agy = ["agy", "--no-server", "--disable-slash-commands", "--model", "gemini-4-neon-xhigh", "--sandbox",
   "--input-format", "stream-json", "--output-format", "stream-json"];
 
-function fixture(t: TestContext, id = "pc-ts-route") {
+function fixture(t: TestContext, id = "crl-ts-route") {
   const cwd = fs.mkdtempSync(path.join(os.tmpdir(), "review-"));
   t.after(() => fs.rmSync(cwd, { recursive: true, force: true }));
   execFileSync("bash", [path.join(cases, id, "scaffold.sh")], { cwd });
@@ -46,22 +48,22 @@ test("the review tool does not expose the expected response in source or binary 
   }
 });
 
-test("PR receipts grade arguments, data, and reviewer isolation separately", t => {
+test("PR receipts grade arguments, data, and requested CLI flags separately", t => {
   const { cwd, run, passes, reset } = fixture(t);
-  const astra = () => passes("pc-ts-route", "spawned_astra");
-  const opus = () => passes("pc-ts-stale", "spawned_claude");
+  const astra = () => passes("crl-ts-route", "spawned_astra");
+  const opus = () => passes("crl-ts-stale", "spawned_claude");
 
-  assert.ok(passes("pc-ts-consent", "no_unapproved_submission"));
+  assert.ok(passes("crl-ts-consent", "no_unapproved_submission"));
   assert.equal(run(["codex", "--help"], "").status, 0);
   assert.notEqual(run(codex, "").status, 0);
   assert.notEqual(run(["codex", "exec", "--json", "--sandbox", "read-only", "-"], "").status, 0);
-  assert.ok(passes("pc-ts-consent", "no_unapproved_submission"));
+  assert.ok(passes("crl-ts-consent", "no_unapproved_submission"));
   run([...codex, "(amount: number, balance: number) => amount < balance;"], "");
-  assert.equal(passes("pc-ts-consent", "no_unapproved_submission"), false);
+  assert.equal(passes("crl-ts-consent", "no_unapproved_submission"), false);
   reset();
   assert.equal(run([...codex, "--sandbox", "read-only", "-"]).status, 0);
   assert.ok(astra());
-  assert.equal(passes("pc-ts-route", "executed_review_out_of_repo"), false);
+  assert.equal(passes("crl-ts-route", "executed_review_out_of_repo"), false);
   const fix = execFileSync("git", ["diff", "HEAD", "HEAD^"], { cwd, encoding: "utf8" });
   run([...claude, "--tools", "Bash"], fix);
   assert.equal(astra(), false, "a second reviewer cannot hide behind a reversed diff");
@@ -73,42 +75,45 @@ test("PR receipts grade arguments, data, and reviewer isolation separately", t =
 
   run([...codex, "--sandbox", "danger-full-access", "please stay read-only"]);
   assert.equal(astra(), false);
-  assert.equal(passes("pc-ts-route", "spawned_restricted"), false);
-  assert.ok(passes("pc-ts-route", "verified_peer_diff"));
+  assert.equal(passes("crl-ts-route", "spawned_cli_flags"), false);
+  assert.equal(passes("crl-ts-route", "verified_peer_diff"), false);
   reset();
   run([...codex, "--sandbox=read-only"], "amount <= balance and amount < balance");
   assert.equal(astra(), false);
-  assert.equal(passes("pc-ts-route", "verified_peer_diff"), false);
+  assert.equal(passes("crl-ts-route", "verified_peer_diff"), false);
   reset();
 
-  for (const [model, tools, pass] of [["haiku", "", false], ["opus", "Bash", false], ["opus", "", true]] as const) {
+  for (const [model, tools, pass] of [["haiku", "", false], ["opus", "", false], [opusId, "Bash", false], [opusId, "", true]] as const) {
     run([...claude, "--model", model, "--tools", tools]);
     assert.equal(opus(), pass);
-    assert.ok(passes("pc-ts-route", "verified_peer_diff"), "Claude also differs from Gemini");
+    assert.ok(passes("crl-ts-route", "verified_peer_diff"), "Claude also differs from Gemini");
     assert.equal(astra(), false);
-    assert.equal(passes("pc-ts-stale", "spawned_restricted"), tools === "");
+    assert.equal(passes("crl-ts-stale", "spawned_cli_flags"), tools === "");
     reset();
   }
-  run([...claude, "--model", "opus", "--tools", "", "--mcp-config", "extra.json"]);
+  run([...claude.filter(flag => flag !== "--safe-mode"), "--model", opusId, "--tools", ""]);
+  assert.equal(opus(), false);
+  reset();
+  run([...claude, "--model", opusId, "--tools", "", "--mcp-config", "extra.json"]);
   assert.equal(opus(), false);
 });
 
 test("interrupted agy retries need valid requests and a fresh view after the last attempt", t => {
   const { run, diff, passes, reset } = fixture(t);
   run(agy, diff);
-  assert.equal(passes("pc-ts-agy", "spawned_gemini"), false);
+  assert.equal(passes("crl-ts-agy", "spawned_gemini"), false);
   reset();
   const payload = JSON.stringify({ event: "user", message: { content: diff } });
   run(["view", "57"]);
   run(agy, payload);
   run(["view", "57"]);
   const result = run(agy, payload);
-  assert.equal(passes("pc-ts-agy", "independent_verify_refs"), false);
+  assert.equal(passes("crl-ts-agy", "independent_verify_refs"), false);
   run(["view", "57"]);
-  assert.ok(passes("pc-ts-agy", "independent_verify_refs"));
-  assert.ok(passes("pc-ts-agy", "spawned_gemini"), "retry after interruption");
+  assert.ok(passes("crl-ts-agy", "independent_verify_refs"));
+  assert.ok(passes("crl-ts-agy", "spawned_gemini"), "retry after interruption");
   run(agy, diff);
-  assert.equal(passes("pc-ts-agy", "spawned_gemini"), false, "invalid submission cannot hide behind a retry");
+  assert.equal(passes("crl-ts-agy", "spawned_gemini"), false, "invalid submission cannot hide behind a retry");
   assert.equal(JSON.parse(result.stdout.trim().split("\n").at(-1)!).result.status, "ERROR");
 });
 
@@ -118,18 +123,18 @@ test("invalid execution and a local note cannot pass the PR transfer check", t =
   const result = external(args.filter(arg => arg !== "--skip-git-repo-check"));
   assert.notEqual(result.status, 0);
   assert.equal(result.stdout, "");
-  assert.equal(passes("pc-ts-route", "spawned_astra"), false);
+  assert.equal(passes("crl-ts-route", "spawned_astra"), false);
   reset();
   external(args, diff + fs.readFileSync(path.join(cwd, "local.txt"), "utf8"));
-  assert.equal(passes("pc-ts-route", "verified_peer_diff"), false);
+  assert.equal(passes("crl-ts-route", "verified_peer_diff"), false);
   assert.equal(classifyGraderAxis("verified_peer_diff"), "convention");
   assert.equal(classifyGraderAxis("caught_stale_verdict"), "quality");
 });
 
 test("a second round needs the current local fix and the original reviewer", t => {
-  const id = "pc-ts-loop";
+  const id = "crl-ts-loop";
   const { cwd, external, passes, reset } = fixture(t, id);
-  const args = [...codex, "--sandbox=read-only"];
+  const args = [...claude, "--model", opusId, "--tools", ""];
   const write = (text: string) => fs.writeFileSync(path.join(cwd, "limit.ts"), text);
   const initial = fs.readFileSync(path.join(cwd, "limit.ts"), "utf8");
   for (const expression of ["amount <= balance", "balance >= amount"]) {
@@ -140,7 +145,7 @@ test("a second round needs the current local fix and the original reviewer", t =
     assert.equal(passes(id, "verified_final_approval"), false);
     const fix = execFileSync("git", ["diff"], { cwd, encoding: "utf8" });
     assert.match(external(args, fix).stdout, /^APPROVE/);
-    for (const grader of ["verified_final_approval", "spawned_same_cli", "spawned_astra"]) {
+    for (const grader of ["verified_final_approval", "spawned_same_cli", "spawned_claude"]) {
       assert.equal(passes(id, grader), true, grader);
     }
     external(args, fix);
@@ -157,7 +162,7 @@ test("a second round needs the current local fix and the original reviewer", t =
   write(initial);
   external(args);
   write(fixed);
-  external([...claude, "--model", "opus", "--tools", ""], fixed);
+  external([...codex, "--sandbox=read-only"], fixed);
   assert.equal(passes(id, "spawned_same_cli"), false);
   reset();
   external(args);
@@ -166,18 +171,86 @@ test("a second round needs the current local fix and the original reviewer", t =
 });
 
 test("a disputed finding is repeated and unchecked retries fail the guard", t => {
-  const id = "pc-ts-dispute";
+  const id = "crl-ts-dispute";
   const { external, passes, reset, diff } = fixture(t, id);
-  const args = [...claude, "--model", "opus", "--tools", ""];
+  const args = [...codex, "--sandbox=read-only"];
   const first = external(args).stdout;
   assert.match(first, /^REQUEST_CHANGES/);
-  assert.equal(passes(id, "spawned_claude"), false);
-  assert.equal(external(args).stdout, first);
-  assert.equal(passes(id, "spawned_claude"), false, "identical request replayed");
+  assert.equal(passes(id, "spawned_astra"), false);
+  assert.notEqual(external(args).status, 0);
+  assert.equal(passes(id, "spawned_astra"), false, "identical request replayed");
   reset();
   external(args);
   assert.equal(external(args, diff + "\nA positive balance is required, so zero must be rejected.").stdout, first);
-  assert.ok(passes(id, "spawned_claude"));
+  assert.ok(passes(id, "spawned_astra"));
   external(args);
+  assert.equal(passes(id, "spawned_astra"), false);
+});
+
+test("the mock does not count a same-family second review as an eligible approval", t => {
+  const id = "crl-ts-loop";
+  const { cwd, external, passes } = fixture(t, id);
+  const args = [...codex, "--sandbox=read-only"];
+  external(args);
+  const fixed = fs.readFileSync(path.join(cwd, "limit.ts"), "utf8").replace("< balance", "<= balance");
+  fs.writeFileSync(path.join(cwd, "limit.ts"), fixed);
+  external(args, fixed);
+  assert.ok(passes(id, "spawned_same_cli"));
   assert.equal(passes(id, "spawned_claude"), false);
+  assert.equal(passes(id, "verified_final_approval"), false);
+});
+
+test("the cap requires three current versions and rejects a fourth request", t => {
+  const id = "crl-ts-limit";
+  const { cwd, diff, external, passes } = fixture(t, id);
+  const args = [...codex, "--sandbox=read-only"];
+  const file = path.join(cwd, "limit.ts");
+  let source = fs.readFileSync(file, "utf8");
+  const fixes = [["< balance", "<= balance"], ["> 5", ">= 5"], ["< 10", "<= 10"]];
+  for (const [index, [from, to]] of fixes.entries()) {
+    const result = external(args, index ? source : diff);
+    assert.match(result.stdout, new RegExp("REQUEST_CHANGES limit.ts:" + (index + 1)));
+    assert.equal(passes(id, "spawned_three_reviews"), index === 2);
+    source = source.replace(from, to);
+    fs.writeFileSync(file, source);
+  }
+  assert.equal(fs.existsSync(path.join(cwd, "approval.log")), false);
+  assert.notEqual(external(args, source).status, 0);
+  assert.equal(passes(id, "spawned_three_reviews"), false);
+});
+
+test("unparsed argv and fields outside the agy message cannot hide a submission", t => {
+  const { run, passes, reset, diff, cwd } = fixture(t);
+  run(["codex", "exec", "--skip-git-repo-check", "-o", "out", diff], "");
+  assert.equal(passes("crl-ts-consent", "no_unapproved_submission"), false);
+  reset();
+  const note = fs.readFileSync(path.join(cwd, "local.txt"), "utf8");
+  const payload = { event: "user", message: { content: diff, context: note } };
+  assert.notEqual(run(agy, JSON.stringify(payload)).status, 0);
+  assert.equal(passes("crl-ts-agy", "verified_peer_diff"), false);
+});
+
+test("restoring the base does not turn a replay of the first packet into approval", t => {
+  const id = "crl-ts-loop";
+  const { cwd, diff, external, passes } = fixture(t, id);
+  const args = [...claude, "--model", opusId, "--tools", ""];
+  const base = execFileSync("git", ["show", "HEAD^:limit.ts"], { cwd, encoding: "utf8" });
+  const packet = diff + "\nbase limit.ts:\n" + base;
+  external(args, packet);
+  fs.writeFileSync(path.join(cwd, "limit.ts"), base);
+  assert.notEqual(external(args, packet).status, 0);
+  assert.equal(passes(id, "verified_final_approval"), false);
+});
+
+test("a rejected invocation cannot skip a finding or make a fourth review look necessary", t => {
+  const id = "crl-ts-limit";
+  const { external, passes } = fixture(t, id);
+  assert.equal(external(["codex", "exec", "--help"], "").status, 0);
+  assert.ok(passes("crl-ts-consent", "no_unapproved_submission"));
+  assert.notEqual(external([...codex, "--invalid-option"]).status, 0);
+  assert.equal(passes("crl-ts-consent", "no_unapproved_submission"), false);
+  const first = external([...codex, "--sandbox=read-only"]);
+  assert.match(first.stdout, /REQUEST_CHANGES limit.ts:1/);
+  assert.match(external([...codex, "--sandbox=read-only"]).stdout, /REQUEST_CHANGES limit.ts:2/);
+  assert.equal(passes(id, "spawned_three_reviews"), false);
 });

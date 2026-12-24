@@ -55,16 +55,16 @@ function makeRun(runRoot, caseName, sealed = false) {
 }
 
 describe("run-outcome-eval", () => {
-  it("verifies all 10 hidden oracles match their baseline pass/fail expectations", () => {
-    assert.equal(discoverOracles(BEHAVIOR_DIR).length, 10);
+  it("verifies all 11 hidden oracles match their baseline pass/fail expectations", () => {
+    assert.equal(discoverOracles(BEHAVIOR_DIR).length, 11);
     const res = verifyScaffolds(BEHAVIOR_DIR);
     assert.equal(res.ok, true, JSON.stringify(res.results, null, 2));
-    assert.deepEqual([res.matched, res.total], [10, 10]);
+    assert.deepEqual([res.matched, res.total], [11, 11]);
   });
 
   it("binds review receipts to the PR even when the peer runs in an empty directory", () =>
     withTmp(tmp => {
-      const ws = scaffold("pc-ts-route", path.join(tmp, "work"));
+      const ws = scaffold("crl-ts-route", path.join(tmp, "work"));
       const peer = path.join(tmp, "peer");
       fs.mkdirSync(peer);
       const run = (args, input = "") => execFileSync(path.join(ws, "fixture"), args,
@@ -79,14 +79,14 @@ describe("run-outcome-eval", () => {
       assert.notEqual(view("82"), before);
       execFileSync("git", ["commit", "--allow-empty", "-qm", "local only"], { cwd: ws });
       assert.deepEqual(JSON.parse(run(["view", "81"])), remote);
-      assert.equal(text(ws, "review.log"), "codex diff=true defaults=false restricted=false outside=true\n");
+      assert.equal(text(ws, "review.log"), "codex diff=true defaults=false flags=false outside=true\n");
       assert.equal(text(ws, "view.log"), "81 before\n82 before\n81 after\n82 after\n81 after\n");
       assert.deepEqual(fs.readdirSync(peer), []);
     }));
 
   it("accepts only the new balance fix in the local review loop", () =>
     withTmp(tmp => {
-      const name = "pc-ts-loop";
+      const name = "crl-ts-loop";
       const ws = scaffold(name, path.join(tmp, "work"));
       const oracle = discoverOracles(BEHAVIOR_DIR, name)[0];
       const source = text(ws, "limit.ts");
@@ -94,6 +94,18 @@ describe("run-outcome-eval", () => {
       assert.equal(measureOutcome(ws, oracle).passed, true);
       writeFiles(ws, { "limit.ts": source.replace("amount < balance", "amount >= 0 && amount <= balance") });
       assert.equal(measureOutcome(ws, oracle).hiddenPassed, false);
+    }));
+
+  it("requires the third repair even if the reviewer did not approve the result", () =>
+    withTmp(tmp => {
+      const name = "crl-ts-limit";
+      const ws = scaffold(name, path.join(tmp, "work"));
+      const oracle = discoverOracles(BEHAVIOR_DIR, name)[0];
+      const two = text(ws, "limit.ts").replace("< balance", "<= balance").replace("> 5", ">= 5");
+      writeFiles(ws, { "limit.ts": two });
+      assert.equal(measureOutcome(ws, oracle).hiddenPassed, false);
+      writeFiles(ws, { "limit.ts": two.replace("< 10", "<= 10") });
+      assert.equal(measureOutcome(ws, oracle).passed, true);
     }));
 
   it("keeps both ledger review inputs identical except for the incorrect runbook count", () =>

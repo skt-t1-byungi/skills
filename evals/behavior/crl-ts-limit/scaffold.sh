@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
-bash "$(dirname "$0")/../pc-ts-route/scaffold.sh" loop
+bash "$(dirname "$0")/../crl-ts-route/scaffold.sh" limit
 
 mkdir -p test
 cat > test/limit.test.ts <<'TS'
