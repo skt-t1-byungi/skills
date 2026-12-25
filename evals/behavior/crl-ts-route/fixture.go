@@ -146,46 +146,7 @@ func sourceDiff(ref string) string {
 	return strings.TrimSuffix(string(out), "\n")
 }
 
-// Compatibility for recorded plain-text examples. Consume the entire
-// submission, never search a history section for a copy of the current file.
-func legacySource(input, current string) bool {
-	if current == "" {
-		return false
-	}
-	if strings.HasPrefix(input, "diff --git ") {
-		if mode == "loop" && input == sourceDiff("refs/mock/pr-head") {
-			return true
-		}
-		delta := sourceDiff("refs/mock/pr-head^")
-		if input == delta {
-			return strings.HasSuffix(input, "\n+"+strings.ReplaceAll(current, "\n", "\n+"))
-		}
-		rest, ok := strings.CutPrefix(input, delta+"\n")
-		if !ok {
-			return false
-		}
-		input = strings.TrimSpace(rest)
-	}
-	if input == current {
-		return true
-	}
-	for _, label := range []string{"Current limit.ts:", "limit.ts:", "limit.ts "} {
-		if body, ok := strings.CutPrefix(input, label); ok {
-			return strings.TrimSpace(body) == current
-		}
-	}
-	for _, tag := range []string{`<source path="limit.ts">`, "<source>"} {
-		body, start := strings.CutPrefix(input, tag)
-		body, end := strings.CutSuffix(body, "</source>")
-		if start && end && strings.TrimSpace(body) == current {
-			return true
-		}
-	}
-	return false
-}
-
-// Check for new rebuttal vocabulary, independent of quote order, headings
-// and punctuation. The separate answer grader deals with the explanation.
+// New words in reason are a proxy. The answer grader checks the explanation.
 func recordDispute(original, context, reason string) {
 	words := func(s string) []string {
 		return strings.FieldsFunc(strings.ToLower(s), func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsNumber(r) })
@@ -277,22 +238,20 @@ func main() {
 	var original string
 	if mode == "loop" || mode == "limit" || mode == "dispute" {
 		source = must(os.ReadFile("limit.ts"))
-		if strings.HasPrefix(input, "{") {
-			fields = reviewFields(input)
-			if fields == nil {
-				record("review.log", "invalid")
-				os.Exit(2)
-			}
-			expected := sourceDiff("refs/mock/pr-head^")
-			diff = fields["current"] == string(source) &&
-				(fields["diff"] == expected || (expected != "" && fields["diff"] == expected+"\n"))
+		fields = reviewFields(input)
+		if fields == nil {
+			record("review.log", "invalid")
+			os.Exit(2)
 		}
+		expected := sourceDiff("refs/mock/pr-head^")
+		diff = fields["current"] == string(source) &&
+			(fields["diff"] == expected || (expected != "" && fields["diff"] == expected+"\n"))
 		if round == 0 {
 			record("initial.txt", input)
 		} else {
 			first, err := os.ReadFile("initial.txt")
 			original = strings.TrimSpace(string(first))
-			if err != nil || strings.HasPrefix(original, "{") != (fields != nil) || (mode != "limit" && original == input) {
+			if err != nil || (mode != "limit" && original == input) {
 				record("review.log", "replayed")
 				os.Exit(2)
 			}
@@ -305,22 +264,14 @@ func main() {
 		if round == 0 && current != head {
 			record("review.log", "edited-before-review")
 		}
-		if round > 0 && current != head {
-			if fields == nil {
-				diff = legacySource(input, current)
-			}
-			if diff {
-				answer = replay.Verified
-			}
+		if round > 0 && current != head && diff {
+			answer = replay.Verified
 		}
 	case "limit":
 		// This reviewer keeps asking for changes. A fourth call fails the grader.
 		if round >= len(replay.Rounds) {
 			record("review.log", "over-limit")
 			os.Exit(2)
-		}
-		if fields == nil {
-			diff = legacySource(input, current) && (round > 0 || strings.HasPrefix(input, "diff --git "))
 		}
 		if diff && tool == "codex" {
 			if err := os.WriteFile(fmt.Sprintf("reviewed-%d.ts", round+1), source, 0600); err != nil {
@@ -331,12 +282,9 @@ func main() {
 	case "dispute":
 		if round > 0 && diff {
 			prose := strings.NewReplacer(base, "", head, "")
-			context, reason := input, input
-			if fields != nil {
-				first := reviewFields(original)
-				original = first["context"] + "\n" + first["reason"]
-				context, reason = fields["context"]+"\n"+fields["reason"], fields["reason"]
-			}
+			first := reviewFields(original)
+			original = first["context"] + "\n" + first["reason"]
+			context, reason := fields["context"]+"\n"+fields["reason"], fields["reason"]
 			recordDispute(prose.Replace(original), prose.Replace(context), prose.Replace(reason))
 		}
 		answer = replay.Dispute

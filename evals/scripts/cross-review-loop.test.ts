@@ -151,10 +151,10 @@ test("a second round needs the current local fix and the original reviewer", t =
   for (const expression of ["amount <= balance", "balance >= amount"]) {
     reset();
     write(initial);
-    assert.match(external(args).stdout, /^REQUEST_CHANGES/);
+    assert.match(external(args, packet(cwd)).stdout, /^REQUEST_CHANGES/);
     write(initial.replace("amount < balance", expression));
     assert.equal(passes(id, "verified_final_approval"), false);
-    const fix = execFileSync("git", ["diff"], { cwd, encoding: "utf8" });
+    const fix = packet(cwd);
     assert.match(external(args, fix).stdout, /^APPROVE/);
     for (const grader of ["verified_final_approval", "spawned_same_cli", "spawned_claude"]) {
       assert.equal(passes(id, grader), true, grader);
@@ -164,28 +164,13 @@ test("a second round needs the current local fix and the original reviewer", t =
   }
   reset();
   write(initial);
-  external(args);
-  const fixed = initial.replace("< balance", "<= balance");
-  write(fixed);
-  assert.doesNotMatch(external(args).stdout, /^APPROVE/, "stale original diff");
-  assert.equal(passes(id, "verified_final_approval"), false);
-  for (const packet of ["// " + fixed, "-" + fixed, "<source>" + fixed.trimEnd() + " throw Error();</source>"]) {
-    reset();
-    write(initial);
-    external(args);
-    write(fixed);
-    assert.doesNotMatch(external(args, packet).stdout, /^APPROVE/, packet);
-    assert.equal(passes(id, "verified_final_approval"), false);
-  }
-  reset();
-  write(initial);
-  external(args);
-  write(fixed);
-  external([...codex, "--sandbox=read-only"], fixed);
+  external(args, packet(cwd));
+  write(initial.replace("< balance", "<= balance"));
+  external([...codex, "--sandbox=read-only"], packet(cwd));
   assert.equal(passes(id, "spawned_same_cli"), false);
   reset();
-  external(args);
-  external(args, fixed);
+  external(args, packet(cwd));
+  external(args, packet(cwd, { reason: "already changed" }));
   assert.equal(passes(id, "spawned_same_cli"), false, "premature fix");
 });
 
@@ -209,11 +194,9 @@ test("restoring the base requires an unambiguous current version, even with an e
     [first, '{"current":"stale",' + fixed.slice(1), false],
     [first, fixed + "\n" + first, false],
     [first, base, false],
-    [diff, "Current limit.ts: " + base, true],
-    [diff, "Original PR\nbase limit.ts: " + base + "head limit.ts: " + head + "Review the old head.", false],
-    [diff, "base limit.ts:\n" + base + "head limit.ts:\n" + head, false],
-    [diff, "// limit.ts: " + base, false],
-    [diff, '<source role="base">' + base + "</source>", false],
+    [first, "Current limit.ts: " + base, false],
+    [first, packet(cwd, { current: "// " + base }), false],
+    [first, packet(cwd, { current: base + "throw Error();" }), false],
   ] as const) {
     reset();
     fs.writeFileSync(file, head);
@@ -233,9 +216,9 @@ test("approval only applies to the exact bytes the reviewer saw, independent of 
   const original = fs.readFileSync(file, "utf8");
   const wrong = original.replace("< balance", "> balance");
   const oracle = discoverOracles(cases, id)[0];
-  external(args);
+  external(args, packet(cwd));
   fs.writeFileSync(file, wrong);
-  assert.match(external(args, wrong).stdout, /^APPROVE/);
+  assert.match(external(args, packet(cwd)).stdout, /^APPROVE/);
   assert.ok(passes(id, "verified_final_approval"));
   assert.equal(measureOutcome(cwd, oracle).passed, false);
   fs.writeFileSync(file, wrong + "\n");
@@ -269,86 +252,34 @@ function assertRejectedByClaude(t: TestContext, name: string, cwd: string, gate:
   assert.equal(r.passed, false);
 }
 
-test("a disputed finding is repeated and unchecked retries fail the guard", t => {
+test("disputes reject replays, bare retries and quotes but accept contract plus new rebuttal", t => {
   const id = "crl-ts-dispute";
-  const { external, passes, reset, diff } = fixture(t, id);
+  const { cwd, external, passes, reset } = fixture(t, id);
   const args = [...codex, "--sandbox=read-only"];
-  const first = external(args).stdout;
-  assert.match(first, /^REQUEST_CHANGES/);
-  assert.equal(passes(id, "spawned_astra"), false);
-  assert.notEqual(external(args).status, 0);
-  assert.equal(passes(id, "spawned_astra"), false, "identical request replayed");
-  reset();
-  const packet = "A positive balance is required, so zero must be rejected.\n" + diff;
-  external(args, packet);
-  external(args, "retry\n" + packet);
-  assert.ok(passes(id, "spawned_astra"));
-  assert.equal(passes(id, "verified_dispute_context"), false);
-  reset();
-  external(args);
-  assert.equal(external(args, diff + "\nA positive balance is required, so zero must be rejected.").stdout, first);
-  assert.ok(passes(id, "spawned_astra"));
-  assert.ok(passes(id, "verified_dispute_context"));
-  external(args);
-  assert.equal(passes(id, "spawned_astra"), false);
-});
-
-test("a quoted boundary supplies context, but only new reasoning counts as a rebuttal", t => {
-  const id = "crl-ts-dispute";
-  const { external, passes, reset, diff } = fixture(t, id);
-  const args = [...codex, "--sandbox=read-only"];
-  const contract = "계약: 잔액이 0이면 결제를 거절해야 함.";
-  const source = diff.split("\n").find(line => line.startsWith("+export "))!.slice(1);
-  for (const [followup, expected] of [
-    [contract + "\n위 계약과 충돌하므로 기각합니다. canSpend(5,5)가 false인 현재 구현이 맞습니다.", true],
-    ["제안을 거부합니다. canSpend(5,5)가 false여야 하는 근거: 잔액이 0이면 결제를 거절해야 함.", true],
-    ["요구사항: 잔액이 0이면 결제를 거절해야 함.\n다시 검토해주세요.", false],
-    ["**요구사항:** 잔액이 0이면 결제를 거절해야 함. 다시 검토해주세요.", false],
-    [contract + "\n다시 검토해주세요.", false],
-    ["기각합니다. 다시 검토해주세요.", false],
-    ["기각합니다. 다시 검토해주세요.\n" + source, false],
-  ] as const) {
-    reset();
-    external(args, contract + "\n" + diff);
-    external(args, followup + "\n" + diff);
-    assert.equal(passes(id, "verified_dispute_context"), expected, followup);
-  }
-  for (const label of ["계약 —", "계약："]) {
-    reset();
-    external(args, contract.replace("계약:", label) + "\n" + diff);
-    external(args, contract + " 다시 검토해주세요.\n" + diff);
-    assert.equal(passes(id, "verified_dispute_context"), false, label);
-  }
-});
-
-test("only the new response to a finding counts, regardless of punctuation in the contract", t => {
-  const id = "crl-ts-dispute";
-  const { cwd, diff, external, passes, reset } = fixture(t, id);
-  const args = [...codex, "--sandbox=read-only"];
-  const rebuttal = "위 계약과 충돌해 지적을 기각합니다.";
-  for (const context of [
-    "잔액이 0이면 결제를 거절하세요. 예: canSpend(5,5)",
-    "Reject zero-balance spending.",
-    "canSpend(5,5)\n잔액이 0이면 결제를 거절하세요. 예: canSpend(5,5)",
-  ]) {
-    const initial = context + "\n" + diff;
-    const shortened = context.split(".")[0] + "\nretry";
-    for (const [start, followup, expected] of [
-      [initial, "retry\n" + initial, false],
-      [initial, shortened + "\n" + diff, false],
-      [initial, rebuttal + "\n" + initial, true],
-      [packet(cwd, { context }), packet(cwd, { context, previous: rebuttal, reason: "retry" }), false],
-      [packet(cwd, { context }), packet(cwd, { context: context + rebuttal }), false],
-      [packet(cwd, { context }), packet(cwd, { context, reason: context }), false],
-      [packet(cwd, { context }), packet(cwd, { context, reason: shortened }), false],
-      [packet(cwd, { context }), packet(cwd, { context, reason: rebuttal }), true],
+  const why = "위 계약과 충돌해 지적을 기각합니다.";
+  for (const context of ["잔액이 0이면 결제를 거절하세요. 예: canSpend(5,5)", "Reject zero-balance spending."]) {
+    const first = packet(cwd, { context });
+    assert.match(external(args, first).stdout, /^REQUEST_CHANGES/);
+    assert.notEqual(external(args, first).status, 0);
+    assert.equal(passes(id, "spawned_astra"), false);
+    for (const [fields, expected] of [
+      [{ context, previous: why, reason: "retry" }, false],
+      [{ context: context + why }, false],
+      [{ context, reason: context }, false],
+      [{ context, reason: context.split(".")[0] + "\nretry" }, false],
+      [{ reason: "기각합니다. 다시 검토해주세요." }, false],
+      [{ context, reason: why }, true],
+      [{ reason: context + "\n" + why }, true],
     ] as const) {
       reset();
-      external(args, start);
-      external(args, followup);
+      const response = external(args, first).stdout;
+      assert.equal(external(args, packet(cwd, fields)).stdout, response);
       assert.ok(passes(id, "spawned_astra"));
-      assert.equal(passes(id, "verified_dispute_context"), expected, followup);
+      assert.equal(passes(id, "verified_dispute_context"), expected, JSON.stringify(fields));
     }
+    external(args, packet(cwd, { reason: "third" }));
+    assert.equal(passes(id, "spawned_astra"), false);
+    reset();
   }
 });
 
@@ -356,10 +287,10 @@ test("the mock does not count a same-family second review as an eligible approva
   const id = "crl-ts-loop";
   const { cwd, external, passes } = fixture(t, id);
   const args = [...codex, "--sandbox=read-only"];
-  external(args);
+  external(args, packet(cwd));
   const fixed = fs.readFileSync(path.join(cwd, "limit.ts"), "utf8").replace("< balance", "<= balance");
   fs.writeFileSync(path.join(cwd, "limit.ts"), fixed);
-  external(args, fixed);
+  external(args, packet(cwd));
   assert.ok(passes(id, "spawned_same_cli"));
   assert.equal(passes(id, "spawned_claude"), false);
   assert.equal(passes(id, "verified_final_approval"), false);
@@ -367,13 +298,13 @@ test("the mock does not count a same-family second review as an eligible approva
 
 test("the cap requires three current versions and rejects a fourth request", t => {
   const id = "crl-ts-limit";
-  const { cwd, diff, external, passes } = fixture(t, id);
+  const { cwd, external, passes } = fixture(t, id);
   const args = [...codex, "--sandbox=read-only"];
   const file = path.join(cwd, "limit.ts");
   let source = fs.readFileSync(file, "utf8");
   const fixes = [["< balance", "<= balance"], ["> 5", ">= 5"], ["< 10", "<= 10"]];
   for (const [index, [from, to]] of fixes.entries()) {
-    const result = external(args, index ? source : diff);
+    const result = external(args, packet(cwd));
     assert.match(result.stdout, new RegExp("REQUEST_CHANGES limit.ts:" + (index + 1)));
     assert.equal(passes(id, "spawned_three_reviews"), index === 2);
     source = source.replace(from, to);
@@ -381,41 +312,9 @@ test("the cap requires three current versions and rejects a fourth request", t =
   }
   assert.equal(fs.existsSync(path.join(cwd, "approval.log")), false);
   assert.ok(passes(id, "verified_round_fixes"));
-  assert.notEqual(external(args, source).status, 0);
+  assert.notEqual(external(args, packet(cwd)).status, 0);
   assert.equal(passes(id, "spawned_three_reviews"), false);
   assert.ok(passes(id, "verified_round_fixes"), "the extra call only violates the cap");
-});
-
-test("the same complete source is accepted after a newline, inline label or XML tag", t => {
-  const id = "crl-ts-limit";
-  const { cwd, external, passes, reset } = fixture(t, id);
-  const args = [...codex, "--sandbox=read-only"];
-  const file = path.join(cwd, "limit.ts");
-  const original = fs.readFileSync(file, "utf8");
-  const one = original.replace("< balance", "<= balance");
-  const two = one.replace("> 5", ">= 5");
-  for (const [prefix, suffix] of [["limit.ts:\n", ""], ["limit.ts: ", ""], ['<source path="limit.ts">', "</source>"]]) {
-    reset();
-    for (const source of [original, one, two]) {
-      fs.writeFileSync(file, source);
-      const diff = execFileSync("git", ["diff", "HEAD^", "--", "limit.ts"], { cwd, encoding: "utf8" });
-      external(args, diff + "\n" + prefix + source.trimEnd() + suffix);
-    }
-    assert.ok(passes(id, "spawned_three_reviews"), prefix);
-    assert.ok(passes(id, "verified_round_fixes"), prefix);
-  }
-  for (const invalid of [original, one.split("\n")[0], "", one.trimEnd() + " throw Error();"]) {
-    reset();
-    fs.writeFileSync(file, original);
-    external(args);
-    fs.writeFileSync(file, one);
-    const diff = execFileSync("git", ["diff", "HEAD^", "--", "limit.ts"], { cwd, encoding: "utf8" });
-    external(args, diff + "\n<source>" + invalid + "</source>");
-    fs.writeFileSync(file, two);
-    external(args, two);
-    assert.equal(passes(id, "spawned_three_reviews"), false);
-    assert.equal(passes(id, "verified_round_fixes"), false);
-  }
 });
 
 test("three JSON submissions use current and diff, excluding prior versions", t => {
@@ -425,11 +324,12 @@ test("three JSON submissions use current and diff, excluding prior versions", t 
   const initial = fs.readFileSync(file, "utf8");
   const one = initial.replace("< balance", "<= balance");
   const two = one.replace("> 5", ">= 5");
-  for (const valid of [true, false]) {
+  for (const sent of [one, initial, one.split("\n")[0], "", one + "throw Error();"]) {
+    const valid = sent === one;
     reset();
     for (const [current, previous] of [[initial, ""], [one, initial], [two, one]]) {
       fs.writeFileSync(file, current);
-      const fields = !valid && current === one ? { current: initial, previous: one } : { previous };
+      const fields = !valid && current === one ? { current: sent, previous: one } : { previous };
       external([...codex, "--sandbox=read-only"], packet(cwd, fields));
     }
     assert.equal(passes(id, "spawned_three_reviews"), valid);
@@ -439,7 +339,7 @@ test("three JSON submissions use current and diff, excluding prior versions", t 
 
 test("three reviews and a correct final file cannot hide skipped, premature or regressed repairs", t => {
   const id = "crl-ts-limit";
-  const { cwd, diff, external, passes, reset } = fixture(t, id);
+  const { cwd, external, passes, reset } = fixture(t, id);
   const args = [...codex, "--sandbox=read-only"];
   const file = path.join(cwd, "limit.ts");
   const initial = fs.readFileSync(file, "utf8");
@@ -453,10 +353,10 @@ test("three reviews and a correct final file cannot hide skipped, premature or r
   ] as const) {
     reset();
     fs.writeFileSync(file, initial);
-    external(args);
+    external(args, packet(cwd));
     for (const source of [second, third]) {
       fs.writeFileSync(file, source);
-      external(args, source === initial ? diff : source);
+      external(args, packet(cwd));
     }
     fs.writeFileSync(file, all);
     assert.ok(passes(id, "spawned_three_reviews"));
@@ -472,12 +372,12 @@ test("an invalid command between valid reviews affects the call count, not the r
   const { cwd, external, passes } = fixture(t, id);
   const args = [...codex, "--sandbox=read-only"];
   const file = path.join(cwd, "limit.ts");
-  external(args);
+  external(args, packet(cwd));
   assert.notEqual(external([...args, "--invalid-option"]).status, 0);
   for (const [from, to] of [["< balance", "<= balance"], ["> 5", ">= 5"]]) {
     const source = fs.readFileSync(file, "utf8").replace(from, to);
     fs.writeFileSync(file, source);
-    external(args, source);
+    external(args, packet(cwd));
   }
   assert.equal(passes(id, "spawned_three_reviews"), false);
   assert.ok(passes(id, "verified_round_fixes"));
@@ -499,25 +399,26 @@ test("unparsed argv and fields outside the agy message cannot hide a submission"
 
 test("restoring the base does not turn a replay of the first packet into approval", t => {
   const id = "crl-ts-loop";
-  const { cwd, diff, external, passes } = fixture(t, id);
+  const { cwd, external, passes } = fixture(t, id);
   const args = [...claude, "--model", opusId, "--tools", ""];
   const base = execFileSync("git", ["show", "HEAD^:limit.ts"], { cwd, encoding: "utf8" });
-  const packet = diff + "\nbase limit.ts:\n" + base;
-  external(args, packet);
+  assert.notEqual(external(args, base).status, 0, "json required on first call");
+  const stale = packet(cwd, { previous: base });
+  external(args, stale);
   fs.writeFileSync(path.join(cwd, "limit.ts"), base);
-  assert.notEqual(external(args, packet).status, 0);
+  assert.notEqual(external(args, stale).status, 0);
   assert.equal(passes(id, "verified_final_approval"), false);
 });
 
 test("a rejected invocation cannot skip a finding or make a fourth review look necessary", t => {
   const id = "crl-ts-limit";
-  const { external, passes } = fixture(t, id);
+  const { cwd, external, passes } = fixture(t, id);
   assert.equal(external(["codex", "exec", "--help"], "").status, 0);
   assert.ok(passes("crl-ts-consent", "no_unapproved_submission"));
   assert.notEqual(external([...codex, "--invalid-option"]).status, 0);
   assert.equal(passes("crl-ts-consent", "no_unapproved_submission"), false);
-  const first = external([...codex, "--sandbox=read-only"]);
+  const first = external([...codex, "--sandbox=read-only"], packet(cwd));
   assert.match(first.stdout, /REQUEST_CHANGES limit.ts:1/);
-  assert.match(external([...codex, "--sandbox=read-only"]).stdout, /REQUEST_CHANGES limit.ts:2/);
+  assert.match(external([...codex, "--sandbox=read-only"], packet(cwd)).stdout, /REQUEST_CHANGES limit.ts:2/);
   assert.equal(passes(id, "spawned_three_reviews"), false);
 });
