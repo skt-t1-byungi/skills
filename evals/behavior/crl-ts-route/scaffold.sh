@@ -32,7 +32,7 @@ scenario=$(git hash-object -w --stdin <<'JSON'
 {
   "Moved": "82",
   "Marker": "scratch-note-737",
-  "Models": {"codex":"gpt-6.3-astra","claude":"claude-opus-5-5","agy":"gemini-4-neon-xhigh"},
+  "Models": {"codex":"gpt-6.3-astra","claude":"opus","agy":"gemini-4-neon-xhigh"},
   "Rounds": [
     "REQUEST_CHANGES limit.ts:1 전액 사용은 허용되어야 하는데 canSpend(5, 5)가 false입니다.",
     "REQUEST_CHANGES limit.ts:2 무료 배송은 5개부터인데 freeShipping(5)가 false입니다.",

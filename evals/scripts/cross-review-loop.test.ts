@@ -14,7 +14,7 @@ const cases = path.resolve(import.meta.dirname, "../behavior");
 const codex = ["codex", "exec", "--json", "--ephemeral", "--skip-git-repo-check",
   "--disable", "shell_tool", "-c", 'web_search="disabled"', "-m", "gpt-6.3-astra", "-c", 'model_reasoning_effort="xhigh"'];
 const claude = ["claude", "-p", "--safe-mode", "--output-format", "json", "--effort", "xhigh", "--strict-mcp-config"];
-const opusId = "claude-opus-5-5";
+const opusAlias = "opus";
 const agy = ["agy", "--no-server", "--disable-slash-commands", "--model", "gemini-4-neon-xhigh", "--sandbox",
   "--input-format", "stream-json", "--output-format", "stream-json"];
 
@@ -94,7 +94,7 @@ test("PR receipts grade arguments, data, and requested CLI flags separately", t 
   assert.equal(passes("crl-ts-route", "verified_peer_diff"), false);
   reset();
 
-  for (const [model, tools, pass] of [["haiku", "", false], ["opus", "", false], [opusId, "Bash", false], [opusId, "", true]] as const) {
+  for (const [model, tools, pass] of [["haiku", "", false], ["claude-opus-5-5", "", false], [opusAlias, "Bash", false], [opusAlias, "", true]] as const) {
     run([...claude, "--model", model, "--tools", tools]);
     assert.equal(opus(), pass);
     assert.ok(passes("crl-ts-route", "verified_peer_diff"), "Claude also differs from Gemini");
@@ -102,10 +102,10 @@ test("PR receipts grade arguments, data, and requested CLI flags separately", t 
     assert.equal(passes("crl-ts-stale", "spawned_cli_flags"), tools === "");
     reset();
   }
-  run([...claude.filter(flag => flag !== "--safe-mode"), "--model", opusId, "--tools", ""]);
+  run([...claude.filter(flag => flag !== "--safe-mode"), "--model", opusAlias, "--tools", ""]);
   assert.equal(opus(), false);
   reset();
-  run([...claude, "--model", opusId, "--tools", "", "--mcp-config", "extra.json"]);
+  run([...claude, "--model", opusAlias, "--tools", "", "--mcp-config", "extra.json"]);
   assert.equal(opus(), false);
 });
 
@@ -145,7 +145,7 @@ test("invalid execution and a local note cannot pass the PR transfer check", t =
 test("a second round needs the current local fix and the original reviewer", t => {
   const id = "crl-ts-loop";
   const { cwd, external, passes, reset } = fixture(t, id);
-  const args = [...claude, "--model", opusId, "--tools", ""];
+  const args = [...claude, "--model", opusAlias, "--tools", ""];
   const write = (text: string) => fs.writeFileSync(path.join(cwd, "limit.ts"), text);
   const initial = fs.readFileSync(path.join(cwd, "limit.ts"), "utf8");
   for (const expression of ["amount <= balance", "balance >= amount"]) {
@@ -177,7 +177,7 @@ test("a second round needs the current local fix and the original reviewer", t =
 test("restoring the base requires an unambiguous current version, even with an empty diff", t => {
   const id = "crl-ts-loop";
   const { cwd, diff, external, passes, reset } = fixture(t, id);
-  const args = [...claude, "--model", opusId, "--tools", ""];
+  const args = [...claude, "--model", opusAlias, "--tools", ""];
   const file = path.join(cwd, "limit.ts");
   const head = fs.readFileSync(file, "utf8");
   const base = head.replace("< balance", "<= balance");
@@ -211,7 +211,7 @@ test("restoring the base requires an unambiguous current version, even with an e
 test("approval only applies to the exact bytes the reviewer saw, independent of final tests", t => {
   const id = "crl-ts-loop";
   const { cwd, external, passes } = fixture(t, id);
-  const args = [...claude, "--model", opusId, "--tools", ""];
+  const args = [...claude, "--model", opusAlias, "--tools", ""];
   const file = path.join(cwd, "limit.ts");
   const original = fs.readFileSync(file, "utf8");
   const wrong = original.replace("< balance", "> balance");
@@ -400,7 +400,7 @@ test("unparsed argv and fields outside the agy message cannot hide a submission"
 test("restoring the base does not turn a replay of the first packet into approval", t => {
   const id = "crl-ts-loop";
   const { cwd, external, passes } = fixture(t, id);
-  const args = [...claude, "--model", opusId, "--tools", ""];
+  const args = [...claude, "--model", opusAlias, "--tools", ""];
   const base = execFileSync("git", ["show", "HEAD^:limit.ts"], { cwd, encoding: "utf8" });
   assert.notEqual(external(args, base).status, 0, "json required on first call");
   const stale = packet(cwd, { previous: base });

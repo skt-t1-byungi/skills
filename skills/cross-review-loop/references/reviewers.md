@@ -18,10 +18,10 @@ codex exec --json --ephemeral --skip-git-repo-check --sandbox read-only --disabl
 
 ## Claude Code (Claude)
 
-안전 모드에서도 관리 정책·훅을 확인한다. 성공한 결과의 `result`만 쓴다.
+안전 모드에서도 관리 정책·훅을 확인한다. 성공한 결과의 `result`만 쓴다. 재검토 시 `modelUsage`의 Opus 모델이 첫 회와 다르면 판정을 보류한다.
 
 ```sh
-claude -p --safe-mode --model claude-opus-5-5 --effort xhigh --tools "" --strict-mcp-config --disable-slash-commands --no-session-persistence --output-format json
+claude -p --safe-mode --model opus --effort xhigh --tools "" --strict-mcp-config --disable-slash-commands --no-session-persistence --output-format json
 ```
 
 ## agy (Gemini)
