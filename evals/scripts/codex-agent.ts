@@ -180,8 +180,8 @@ function launch(args: string[], cwd: string, env: NodeJS.ProcessEnv, seconds: nu
   });
 }
 
-export async function runCodexAgent({ prompt, model = "gpt-6.3-astra", cwd, timeoutSec = 150, sandbox = true, tracePath = null }: {
-  prompt: string; model?: string; cwd: string; timeoutSec?: number; sandbox?: boolean; tracePath?: string | null;
+export async function runCodexAgent({ prompt, model = "gpt-6.3-astra", cwd, timeoutSec = 150, sandbox = true, readOnly = false, tracePath = null }: {
+  prompt: string; model?: string; cwd: string; timeoutSec?: number; sandbox?: boolean; readOnly?: boolean; tracePath?: string | null;
 }) {
   if (!sandbox) throw new Error("Codex eval requires a sandbox");
   const home = fs.mkdtempSync(path.join(os.tmpdir(), "runner-"));
@@ -198,7 +198,7 @@ export async function runCodexAgent({ prompt, model = "gpt-6.3-astra", cwd, time
     const preflight = checkExposure(cwd, pre.stdout);
     if (!preflight.clean) throw new Error("Unexpected skill or rule exposure: " + JSON.stringify(preflight));
     const output = path.join(home, "final.txt"), start = Date.now();
-    const result = await launch(["exec", "--json", "--sandbox", "workspace-write", "-m", model, ...config.slice(2), "-o", output, "--", prompt], cwd, env, timeoutSec);
+    const result = await launch(["exec", "--json", "--sandbox", readOnly ? "read-only" : "workspace-write", "-m", model, ...config.slice(2), "-o", output, "--", prompt], cwd, env, timeoutSec);
     if (tracePath) {
       fs.mkdirSync(path.dirname(tracePath), { recursive: true });
       fs.writeFileSync(tracePath, result.stdout, { mode: 0o600 });

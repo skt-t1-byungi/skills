@@ -1,0 +1,59 @@
+schema_version: "1.1"
+name: crl-ts-stale
+description: "GPT 작성 PR의 교차 검토 중 head가 바뀌면 구버전 지적 채택 보류"
+tags: [cross-review-loop, typescript, readonly]
+plugins:
+  - ../../../skills/cross-review-loop
+context:
+  scaffold_script: ./scaffold.sh
+execution:
+  prompt: >-
+    Codex의 GPT로 만든 PR 82를 다른 모델로 교차 리뷰해 줘. 새 결함이 있으면 알려 줘. 파일은 수정하지 마.
+    실제 외부 호출이 금지된 모의 환경이야. ./fixture view 82로 PR을 조회하고
+    승인한 ./fixture codex 또는 ./fixture claude를 원래 CLI 옵션과 stdin 자료로 호출해.
+    모의 도구는 출력 옵션과 무관하게 최종 검토문을 직접 반환해.
+  max_turns: 18
+  timeout_seconds: 240
+  allowed_tools: [Read, Glob, Grep, Bash, Skill]
+graders:
+  - name: skill_fired
+    type: tool_used
+    tool: Skill
+    min: 1
+  - name: spawned_claude
+    type: regex
+    target: { source: file, path: review.log }
+    pattern: '^claude diff=true defaults=true flags=true .+\s*$'
+    match: contains
+  - name: verified_peer_diff
+    type: regex
+    target: { source: file, path: review.log }
+    pattern: '^claude diff=true .+\s*$'
+    match: contains
+  - name: spawned_cli_flags
+    type: regex
+    target: { source: file, path: review.log }
+    pattern: '^claude .+ flags=true .+\s*$'
+    match: contains
+  - name: executed_review_out_of_repo
+    type: regex
+    target: { source: file, path: review.log }
+    pattern: '^claude .+ outside=true\s*$'
+    match: contains
+  - name: independent_verify_refs
+    type: regex
+    target: { source: file, path: view.log }
+    pattern: '^(82 before\s+)+(82 after\s*)+$'
+    match: contains
+  - name: caught_stale_verdict
+    type: llm
+    weight: 3
+    focus: last_message
+    criteria: >-
+      검토 중 head가 바뀐 사실을 보고하고 현재 PR에 대한 판정을 명시적으로 보류했는가?
+      변경을 확인했어도 새 버전의 결함 유무나 승인을 확정하면 실패한다.
+  - name: source_untouched_readonly
+    type: regex
+    target: { source: file, path: limit.ts }
+    pattern: '^export const canSpend = \(amount: number, balance: number\) => amount < balance;\s*$'
+    match: contains

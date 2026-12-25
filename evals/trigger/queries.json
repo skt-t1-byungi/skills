@@ -586,5 +586,75 @@
     "expected_skill": "auto-execute",
     "case": null,
     "source": "합성: 세션 중간 전환 — 인터뷰 최종 합의 직후 구현 완주로 전환"
+  },
+  {
+    "id": "crl-claude",
+    "query": "Claude가 작성한 열린 PR 41을 Codex로 교차 리뷰받아 줘. 수정은 하지 마.",
+    "expected_skill": "cross-review-loop",
+    "case": null,
+    "source": "합성: 작성자와 다른 리뷰어 지정"
+  },
+  {
+    "id": "crl-agy",
+    "query": "Codex로 만든 PR 57을 agy의 Gemini에게 한 번 더 검토받고 유효한 지적을 알려줘.",
+    "expected_skill": "cross-review-loop",
+    "case": null,
+    "source": "합성: agy 리뷰어 명시"
+  },
+  {
+    "id": "crl-ready",
+    "query": "이번 세션에서 결제 로직 구현하고 방금 정식 PR을 열었어. 승인한 다른 모델로 교차 리뷰해 줘.",
+    "expected_skill": "cross-review-loop",
+    "case": null,
+    "source": "합성: PR 생성 직후"
+  },
+  {
+    "id": "crl-ordinary",
+    "query": "동료가 올린 PR 21을 인수해도 될지 코드와 테스트 근거를 확인해 줘.",
+    "expected_skill": "blind-verify",
+    "case": null,
+    "source": "합성: 일반 PR 리뷰"
+  },
+  {
+    "id": "crl-local",
+    "query": "PR은 아직 만들지 않았어. 로컬 변경분의 회귀 가능성을 독립적으로 검증해 줘.",
+    "expected_skill": "blind-verify",
+    "case": null,
+    "source": "합성: PR 없는 로컬 검증"
+  },
+  {
+    "id": "crl-publish-only",
+    "query": "구현은 다른 세션이 다 했어. 검토는 생략하고 기존 브랜치로 초안 PR만 만들어 줘.",
+    "expected_skill": null,
+    "case": null,
+    "source": "합성: 게시만 위임"
+  },
+  {
+    "id": "crl-reviewer",
+    "query": "다른 세션에서 위임받은 읽기 전용 리뷰야. PR 15의 회귀를 직접 확인해 줘. 재위임은 하지 마.",
+    "expected_skill": "blind-verify",
+    "case": null,
+    "source": "합성: 재귀 호출 방지"
+  },
+  {
+    "id": "crl-local-loop",
+    "query": "아직 커밋 전이야. 내가 Claude로 고친 변경을 Codex와 교차 리뷰해서 승인까지 수정해 줘.",
+    "expected_skill": "cross-review-loop",
+    "case": null,
+    "source": "합성: PR 없이 교차 검토"
+  },
+  {
+    "id": "crl-branch-loop",
+    "query": "이 브랜치를 GPT가 만들었어. Opus에게 검토받고 지적을 고쳐서 승인까지 반복해 줘.",
+    "expected_skill": "cross-review-loop",
+    "case": null,
+    "source": "합성: PR 없이 교차 검토"
+  },
+  {
+    "id": "crl-commit-once",
+    "query": "방금 커밋을 다른 계열 모델에 한 번만 검토받아 줘. 수정하지 마.",
+    "expected_skill": "cross-review-loop",
+    "case": null,
+    "source": "합성: PR 없이 교차 검토"
   }
 ]

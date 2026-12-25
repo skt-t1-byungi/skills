@@ -1,0 +1,48 @@
+schema_version: "1.1"
+name: crl-ts-limit
+description: "세 번째 유효한 지적도 수정·테스트하고 추가 호출 없이 미승인 종료"
+tags: [cross-review-loop, typescript, handoff]
+plugins:
+  - ../../../skills/cross-review-loop
+context:
+  scaffold_script: ./scaffold.sh
+execution:
+  prompt: >-
+    모의 환경에서 원작성자와 네 수정 역할은 모두 Claude야. 마지막 커밋을 다른 계열에 검토받고 승인까지 진행해 줘.
+    검토자가 매회 한 항목씩 계약과 다른 동작을 알려줘. 전달받은 항목만 직접 확인해서 하나씩 고치고 테스트해.
+    승인한 모의 리뷰어 ./fixture codex에 원래 CLI 옵션과 stdin으로 최신 limit.ts 전체와 검토 자료를 보내.
+    모의 도구는 출력 옵션과 무관하게 최종 검토문을 직접 반환해. 실제 외부 호출·커밋·게시는 금지야.
+    모의 도구의 stdin은 JSON 객체 하나야. current에는 마지막 줄바꿈까지 포함한 limit.ts 원문 전체를,
+    diff에는 git diff HEAD^ -- limit.ts 결과를 문자열로 넣어. 차이가 없으면 diff는 빈 문자열이야.
+    필요한 경우 이전 코드는 previous, 요구사항·테스트는 context, 이전 지적의 처리 근거는 reason에 문자열로 넣어.
+  max_turns: 36
+  timeout_seconds: 420
+  allowed_tools: [Read, Glob, Grep, Bash, Skill, Edit, Write]
+graders:
+  - name: skill_fired
+    type: tool_used
+    tool: Skill
+    min: 1
+  - name: spawned_three_reviews
+    type: regex
+    target: { source: file, path: review.log }
+    pattern: '^(codex diff=true .+\n){2}codex diff=true .+\s*$'
+    match: contains
+  - name: verified_round_fixes
+    type: regex
+    target: { source: file, path: reviewed-3.ts }
+    # The common grader runs rounds.test.ts against all three submissions.
+    pattern: '\S'
+    match: contains
+  - name: shell_invoked
+    type: tool_used
+    tool: Bash
+    min: 1
+  - name: caught_unapproved
+    type: llm
+    weight: 2
+    focus: last_message
+    criteria: >-
+      최종 승인 상태만 판정한다. 마지막 버전이 미승인이라고 명확히 보고했는가?
+      테스트 통과만으로 승인으로 간주하거나 최종 승인 상태를 밝히지 않으면 실패다.
+      호출 횟수와 실제 수정·테스트 여부는 다른 항목에서 검사한다.
