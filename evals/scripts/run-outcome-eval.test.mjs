@@ -418,8 +418,17 @@ describe("run-outcome-eval", () => {
 
   it("builds valid --keep-temp --json --threshold 0 --concurrency command arguments for --run mode", () => {
     const args = buildRunCommandArgs({ caseGlob: "ae-*", runs: 2, concurrency: 2, maxCostUsd: 5, jsonOut: "/tmp/out.json" });
+    assert.equal(args[args.indexOf("--model") + 1], "claude-opus-5-6");
     for (const flag of ["--keep-temp", "--json", "--max-cost-usd"]) assert.ok(args.includes(flag));
     assert.deepEqual([args[args.indexOf("--threshold") + 1], args[args.indexOf("--concurrency") + 1]], ["0", "2"]);
+  });
+
+  it("uses Opus 5.6 by default and respects an explicit --model", () => {
+    for (const [options, expected] of [[[], "claude-opus-5-6"], [["--model", "sonnet"], "sonnet"]]) {
+      const res = runCli(["--run", "--dry-run", ...options]);
+      assert.equal(res.status, 0, res.stderr);
+      assert.ok(res.stdout.includes(`--model ${expected} --judge-model sonnet`));
+    }
   });
 
   it("isolates child stdout from --format json and still evaluates exit-2 partial results", () =>

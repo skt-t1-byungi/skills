@@ -7,9 +7,10 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 import pLimit from "p-limit";
 import { runCodexAgent } from "../../scripts/codex-agent.ts";
+import { OPUS_MODEL } from "../../scripts/models.ts";
 import { tasks, type Task } from "./tasks.ts";
 
-export const models = { codex: "gpt-6.3-astra", claude: "claude-opus-5-5" };
+export const models = { codex: "gpt-6.3-astra", claude: OPUS_MODEL };
 export type Family = keyof typeof models;
 export type Call = { model: string; answer: string; tokens: number; usd: number | null; seconds: number; commands: string[] };
 const skill = (name: string) => fs.readFileSync(path.resolve(import.meta.dirname, "../../../skills", name, "SKILL.md"), "utf8");

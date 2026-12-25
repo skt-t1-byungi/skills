@@ -312,6 +312,9 @@ describe("summarize-results", () => {
     writeAggregate(dirA, "2026-12-06T12:00:00.000Z", "with-without", [
       { name: "ae-sample", arms: { with: [mkRun(1.0, 0.3, 40, 5)], without: [mkRun(0.5, 0.2, 30, 4)] } },
     ]);
+    writeAggregate(dirA, "2026-12-25T12:00:00.000Z", "with-without", [
+      { name: "ae-sample", arms: { with: [mkRun(1.0, 0.2, 30, 4)], without: [mkRun(0.75, 0.1, 20, 3)] } },
+    ], { modelOverride: "claude-opus-5-6" });
     const agyDir = path.join(dirA, "2026-12-07T01-00-00Z-agy");
     fs.mkdirSync(agyDir, { recursive: true });
     fs.writeFileSync(path.join(agyDir, "aggregate-result.json"), JSON.stringify({
@@ -332,12 +335,13 @@ describe("summarize-results", () => {
 
     const summary = summarizeResults({ resultsDirs: [dirA], casesDir });
     assert.deepEqual(summary.meta.harnesses, ["agy", "claude"]);
-    assert.deepEqual(summary.meta.models, ["claude-opus-5-5", "gemini-4-neon-high"]);
-    assert.deepEqual(summary.byTarget.map((x) => x.target), ["agy:gemini-4-neon-high", "claude:claude-opus-5-5"]);
+    assert.deepEqual(summary.meta.models, ["claude-opus-5-5", "claude-opus-5-6", "gemini-4-neon-high"]);
+    assert.deepEqual(summary.byTarget.map((x) => x.target), ["agy:gemini-4-neon-high", "claude:claude-opus-5-5", "claude:claude-opus-5-6"]);
     assert.equal(summary.byTarget[0].overall.with.costUsd, null);
     assert.equal(summary.byTarget[0].overall.delta.tokenDeltaPct, 25);
     assert.equal(summary.byTarget[1].overall.with.costUsd, 0.3);
     assert.equal(summary.byTarget[1].overall.delta.scoreDelta, 0.5);
+    assert.equal(summary.byTarget[2].overall.delta.scoreDelta, 0.25);
 
     const md = formatMarkdown(summary);
     assert.match(md, /Per-Model \/ Harness Rollup/);
@@ -346,11 +350,11 @@ describe("summarize-results", () => {
     assert.doesNotMatch(md, /\/Users\//);
 
     const filteredOut = execFileSync(process.execPath, [
-      SCRIPT, "--results-dir", dirA, "--cases-dir", casesDir, "--harness", "claude", "--model", "claude-opus-5-5", "--format", "json",
+      SCRIPT, "--results-dir", dirA, "--cases-dir", casesDir, "--harness", "claude", "--model", "claude-opus-5-6", "--format", "json",
     ], { encoding: "utf8" });
     const filtered = JSON.parse(filteredOut);
     assert.deepEqual(filtered.meta.harnesses, ["claude"]);
-    assert.deepEqual(filtered.meta.models, ["claude-opus-5-5"]);
+    assert.deepEqual(filtered.meta.models, ["claude-opus-5-6"]);
     assert.equal(filtered.byTarget.length, 1);
   });
 });

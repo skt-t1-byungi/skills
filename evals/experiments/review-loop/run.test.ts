@@ -25,7 +25,7 @@ test("a clean first-round approval is also the loop result, with no extra calls"
   const task = tasks.find(t => t.id === "quote")!;
   const run: Run = {
     task: task.id, author: "codex", reviewer: "claude", blind: false, input: hash(JSON.stringify(task)), status: "approved",
-    log: [{role: "review", round: 1, call: {model: "claude-opus-5-5", answer: "APPROVE\nchecked", seconds: 4, tokens: 12, usd: 0.01, commands: []}}],
+    log: [{role: "review", round: 1, call: {model: "claude-opus-5-6", answer: "APPROVE\nchecked", seconds: 4, tokens: 12, usd: 0.01, commands: []}}],
     snapshots: [{round: 1, decision: "APPROVE", source: task.after, tests: {public: true, guard: true}}],
   };
   const [result] = rows(task, run);

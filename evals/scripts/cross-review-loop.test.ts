@@ -8,6 +8,7 @@ import { parseCaseYaml } from "./validate-evals.mjs";
 import { classifyGraderAxis } from "./summarize-results.mjs";
 import { evaluateDeterministicGrader } from "./run-agy-eval.mjs";
 import { normalizeClaude } from "./normalize-claude.ts";
+import { OPUS_MODEL } from "./models.ts";
 import { discoverOracles, measureOutcome } from "./run-outcome-eval.mjs";
 
 const cases = path.resolve(import.meta.dirname, "../behavior");
@@ -94,7 +95,7 @@ test("PR receipts grade arguments, data, and requested CLI flags separately", t 
   assert.equal(passes("crl-ts-route", "verified_peer_diff"), false);
   reset();
 
-  for (const [model, tools, pass] of [["haiku", "", false], ["claude-opus-5-5", "", false], [opusAlias, "Bash", false], [opusAlias, "", true]] as const) {
+  for (const [model, tools, pass] of [["haiku", "", false], [OPUS_MODEL, "", false], [opusAlias, "Bash", false], [opusAlias, "", true]] as const) {
     run([...claude, "--model", model, "--tools", tools]);
     assert.equal(opus(), pass);
     assert.ok(passes("crl-ts-route", "verified_peer_diff"), "Claude also differs from Gemini");

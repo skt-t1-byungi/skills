@@ -24,10 +24,12 @@ node evals/scripts/run-outcome-eval.mjs --verify-scaffolds
 
 바꾼 스킬의 케이스만 골라 같은 입력에서 적용(`with`)과 제외(`without`)를 비교한다.
 
+성과 평가(`--run`), PR 리플레이, 교차 리뷰 실험은 [Opus 5.6](scripts/models.ts)을 기본으로 쓴다. 교차 리뷰 스킬은 [`opus` 별칭](../skills/cross-review-loop/references/reviewers.md#claude-code-claude)을 쓰므로 실제 버전은 Claude Code의 `modelUsage`에서 확인한다.
+
 ```bash
 mkdir -p evals/behavior/results/cli-native
 claude plugin eval . --eval-dir evals/behavior --case 'lc-*' \
-  --model claude-opus-5-5 --judge-model sonnet --runs 2 \
+  --model claude-opus-5-6 --judge-model sonnet --runs 2 \
   --ablation with-without --concurrency 4 --scaffold \
   --allow-tools Bash Write Edit Agent --trust-plugin --no-publish --keep-temp \
   --json "$PWD/evals/behavior/results/cli-native/aggregate-result.json"

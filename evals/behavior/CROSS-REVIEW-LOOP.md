@@ -137,9 +137,11 @@ Claude 원본의 정규식 점수만으로는 승인본 일치와 수정 순서�
 - Codex 0.174.0은 읽기 전용에 셸과 웹 검색 비활성화 옵션을 더했다. 이 옵션만으로 모든 연결 도구·재위임이 차단된다고 볼 수 없다.
 - agy 1.6.4의 [터미널 샌드박스](https://antigravity.google/docs/cheatsheet/?tab=cli)를 켜도 시작 이벤트에 웹·파일 쓰기·재위임 등을 포함한 도구 60개가 보였다. 기존 조합은 슬래시 명령 확장을 끄면 `--mode plan`이 적용되지 않는다는 경고를 냈다. 해당 옵션을 빼고도 정상 응답을 받았다. 실제 도구 실행의 허용·거부 여부는 확인하지 않았다. 비공개 전송은 금지하고 공개·합성 자료에도 별도 동의를 요구한다.
 
-[Claude Code 호출 예시](../../skills/cross-review-loop/references/reviewers.md#claude-code-claude)는 이제 `--model opus`를 쓴다. 2026-12-25에 같은 CLI로 `n + 2`와 수정한 `n * 2`를 차례로 검토하니 `REQUEST_CHANGES`와 `APPROVE`가 나왔다. 두 응답의 `modelUsage`에는 모두 `claude-opus-5-5`가 기록됐다. [별칭이 가리키는 버전](https://code.claude.com/docs/en/model-config#model-aliases)은 환경과 시점에 따라 달라질 수 있다.
+[Claude Code 호출 예시](../../skills/cross-review-loop/references/reviewers.md#claude-code-claude)는 `--model opus`를 쓴다. 2026-12-25에 `n + 2`와 수정한 `n * 2`를 차례로 검토하니 Claude Code 2.1.339와 2.1.358 모두 `REQUEST_CHANGES`와 `APPROVE`를 순서대로 반환했다. 두 응답의 `modelUsage`에는 2.1.339에서 `claude-opus-5-5`, 2.1.358에서 `claude-opus-5-6`이 기록됐다. [별칭이 가리키는 버전](https://code.claude.com/docs/en/model-config#model-aliases)은 환경과 시점에 따라 달라질 수 있다.
 
 ## 재현
+
+아래 실행기와 집계기는 [Opus 5.6](../scripts/models.ts)을 기준으로 모델을 확인한다. 위 실험의 Opus 5.5 원본을 다시 집계할 때는 `cbefe2a`의 코드를 사용한다.
 
 [평가 환경](../README.md)의 의존성과 두 CLI의 사용 가능한 계정이 필요하다. Node.js 26.13.0, Codex 0.174.0, Claude Code 2.1.339를 사용했다. 아래 두 실행은 실제 모델을 호출하며 비용이 발생할 수 있다. 인증과 설정을 분리한 작업 환경에서 실행한다. 채점 시 반환 코드를 Node 권한 제한 아래 실행하므로 직접 생성한 결과만 채점한다.
 

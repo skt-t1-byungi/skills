@@ -154,7 +154,8 @@ describe("repo-agnostic PR replay harness", () => {
 
   it("maps --max-cost-usd to --max-budget-usd, passes isolation + stream-json flags, and tracks cumulative remaining budget", () => {
     const entry = { id: "c1", skill: "blind-verify", mode: "review", prompt: "Inspect diff." };
-    const built = buildClaudeArgs({ entry, baseSha: "abc1234", arm: "full", model: "claude-opus-5-5", maxCostUsd: 2.5 });
+    const built = buildClaudeArgs({ entry, baseSha: "abc1234", arm: "full", model: "sonnet", maxCostUsd: 2.5 });
+    assert.equal(built.args[built.args.indexOf("--model") + 1], "sonnet");
     assert.ok(built.skillChars > 0);
     assert.equal(built.args.includes("--max-cost-usd"), false, "Must never forward unsupported --max-cost-usd to claude -p");
     assert.equal(built.args[built.args.indexOf("--max-budget-usd") + 1], "2.5");
@@ -164,7 +165,7 @@ describe("repo-agnostic PR replay harness", () => {
     assert.equal(built.args[built.args.indexOf("--output-format") + 1], "stream-json");
     assert.match(built.args[built.args.indexOf("--disallowedTools") + 1], /Edit,Write,NotebookEdit/);
 
-    const without = buildClaudeArgs({ entry, baseSha: "abc1234", arm: "without", model: "claude-opus-5-5" });
+    const without = buildClaudeArgs({ entry, baseSha: "abc1234", arm: "without", model: "sonnet" });
     assert.equal(without.skillChars, 0);
     assert.equal(without.args.includes("--append-system-prompt"), false);
     assert.equal(without.args.includes("--max-budget-usd"), false);
@@ -178,7 +179,7 @@ describe("repo-agnostic PR replay harness", () => {
         `#!${process.execPath}`,
         `const fs = require("node:fs"), a = process.argv.slice(2), bi = a.indexOf("--max-budget-usd");`,
         `fs.appendFileSync(${JSON.stringify(logFile)}, JSON.stringify({ budget: bi >= 0 ? a[bi + 1] : null, ok: ["--safe-mode", "--disable-slash-commands", "--no-session-persistence"].every((f) => a.includes(f)) && !a.includes("--max-cost-usd") }) + "\\n");`,
-        `console.log(JSON.stringify({ type: "system", subtype: "init", model: "claude-opus-5-5", skills: [] }));`,
+        `console.log(JSON.stringify({ type: "system", subtype: "init", model: a[a.indexOf("--model") + 1], skills: [] }));`,
         `console.log(JSON.stringify({ type: "result", subtype: "success", is_error: false, result: "Found v1 payload shifted on 2-part frames.", total_cost_usd: 0.6, duration_ms: 1200 }));`,
       ].join("\n"), { mode: 0o755 });
 
@@ -189,6 +190,7 @@ describe("repo-agnostic PR replay harness", () => {
       const ok = runCli(["--repo", repoDir, "--manifest", manifestPath, "--arm", "all", "--max-cost-usd", "2.0", "--format", "json"], env);
       assert.equal(ok.status, 0, ok.stderr);
       const report = JSON.parse(ok.stdout);
+      assert.equal(report.model, "claude-opus-5-6");
       assert.deepEqual(
         { count: report.results.length, unchanged: report.sourceRepoUnchanged, total: report.totalCostUsd, recall: report.results[0].recall, clean: report.results[0].worktreeClean, skills: report.results[0].loadedSkillsCount },
         { count: 3, unchanged: true, total: 1.8, recall: 1, clean: true, skills: 0 },

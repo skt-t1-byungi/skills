@@ -4,6 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { execFileSync, spawnSync } from "node:child_process";
 import { parseArgs } from "node:util";
+import { OPUS_MODEL } from "./models.ts";
 import { attributable, computeArmMetrics, mean, sanitizeText } from "./summarize-results.mjs";
 
 const DEFAULT_REPO_ROOT = path.resolve(import.meta.dirname, "../..");
@@ -251,7 +252,7 @@ export function formatOutcomeReport(report) {
   return sanitizeText(lines.join("\n"));
 }
 
-export const buildRunCommandArgs = ({ caseGlob = "*", runs = 1, ablation = "with-without", model = "claude-opus-5-5", judgeModel = "sonnet", concurrency, threshold = 0, maxCostUsd, jsonOut }) => [
+export const buildRunCommandArgs = ({ caseGlob = "*", runs = 1, ablation = "with-without", model = OPUS_MODEL, judgeModel = "sonnet", concurrency, threshold = 0, maxCostUsd, jsonOut }) => [
   "plugin", "eval", ".", "--eval-dir", "evals/behavior", "--case", caseGlob, "--model", model, "--judge-model", judgeModel,
   "--runs", String(runs), "--ablation", ablation, "--scaffold", "--keep-temp", "--allow-tools", "Bash", "Write", "Edit", "Agent",
   "--json", jsonOut, "--threshold", String(threshold), "--trust-plugin", "--no-publish",
@@ -264,7 +265,7 @@ export async function runCli(argv = process.argv.slice(2)) {
   const bool = (short) => ({ type: "boolean", default: false, ...(short && { short }) });
   const { values: v } = parseArgs({ args: argv, strict: true, options: {
     "verify-scaffolds": bool(), "from-result": str(), "workspace-map": str(), run: bool(), "dry-run": bool(), "cleanup-temp": bool(),
-    "cases-dir": str(DEFAULT_CASES_DIR), case: str(), runs: str("1"), ablation: str("with-without"), model: str("claude-opus-5-5"),
+    "cases-dir": str(DEFAULT_CASES_DIR), case: str(), runs: str("1"), ablation: str("with-without"), model: str(),
     "judge-model": str("sonnet"), concurrency: str(undefined, "j"), "max-cost-usd": str(), format: str("markdown"), help: bool("h"),
   } });
   if (v.help) return (process.stdout.write("Usage: node evals/scripts/run-outcome-eval.mjs [--verify-scaffolds | --from-result <json> | --run] [--workspace-map <json>] [--cases-dir <dir>] [--case <glob>] [--runs <n>] [--concurrency <n>] [--model <m>] [--judge-model <m>] [--max-cost-usd <usd>] [--cleanup-temp] [--format markdown|json] [--dry-run]\n"), 0);

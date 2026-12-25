@@ -4,6 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { execFileSync, spawnSync } from "node:child_process";
 import { parseArgs } from "node:util";
+import { OPUS_MODEL } from "../../scripts/models.ts";
 import { mean, sanitizeText } from "../../scripts/summarize-results.mjs";
 import { parseSkillMarkdown } from "../../scripts/validate-evals.mjs";
 
@@ -44,7 +45,7 @@ function parseCommonCli(argv, extra, usage) {
   const str = (d) => (d === undefined ? { type: "string" } : { type: "string", default: d });
   const { values: v } = parseArgs({
     args: argv, strict: true,
-    options: { arm: str("all"), model: str("claude-opus-5-5"), "max-cost-usd": str(), "dry-run": { type: "boolean", default: false }, format: str("markdown"), out: str(), help: { type: "boolean", short: "h", default: false }, ...extra },
+    options: { arm: str("all"), model: str(), "max-cost-usd": str(), "dry-run": { type: "boolean", default: false }, format: str("markdown"), out: str(), help: { type: "boolean", short: "h", default: false }, ...extra },
   });
   if (v.help) { process.stdout.write(`${usage}\n`); return null; }
   if (v.format !== "markdown" && v.format !== "json") throw new Error(`Invalid --format '${v.format}' (expected 'markdown' or 'json')`);
@@ -176,7 +177,7 @@ export function buildClaudeArgs({ entry, baseSha, arm, model, maxCostUsd, skills
   return { args: claudeArgs({ prompt, model, readOnly, skillText, maxCostUsd }), skillChars: skillText?.length ?? 0 };
 }
 
-export function executeReplay({ repoDir, manifestPath, arms = VALID_ARMS, model = "claude-opus-5-5", maxCostUsd, dryRun = false, skillsRoot = SKILLS_ROOT }) {
+export function executeReplay({ repoDir, manifestPath, arms = VALID_ARMS, model = OPUS_MODEL, maxCostUsd, dryRun = false, skillsRoot = SKILLS_ROOT }) {
   const absRepo = path.resolve(repoDir), cases = loadManifest(manifestPath);
   const sanitize = createSanitizer({ repoDir: absRepo, manifestPath });
   const sourceHeadBefore = resolveCommit(absRepo, "HEAD"), sourceStatusBefore = gitStatusPorcelain(absRepo);
@@ -246,7 +247,7 @@ export function formatReplayMarkdown(report) {
 
 export function runCli(argv = process.argv.slice(2)) {
   const cli = parseCommonCli(argv, { repo: { type: "string" }, manifest: { type: "string" } },
-    "Usage: node evals/experiments/pr-replay/replay-pr.mjs --repo <git-repo> --manifest <json> [--arm without|1-sentence|full|all] [--model claude-opus-5-5] [--max-cost-usd <n>] [--dry-run] [--format markdown|json] [--out <path>]");
+    `Usage: node evals/experiments/pr-replay/replay-pr.mjs --repo <git-repo> --manifest <json> [--arm without|1-sentence|full|all] [--model ${OPUS_MODEL}] [--max-cost-usd <n>] [--dry-run] [--format markdown|json] [--out <path>]`);
   if (!cli) return 0;
   const { v, maxCostUsd, emit } = cli;
   if (!v.repo || !v.manifest) throw new Error("Required options: --repo <path> and --manifest <json>");
