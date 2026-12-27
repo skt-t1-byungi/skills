@@ -14,13 +14,13 @@ npx skills add skt-t1-byungi/skills
 
 - **행동을 바꾸는 제약만 적는다.** 모델이 알아서 하는 절차를 적으면 토큰만 늘어난다. 스킬을 빼도 모델이 똑같이 움직인다면 그 문장은 넣지 않는다. 그래서 스킬마다 몇 줄밖에 되지 않는다. 프론티어급이 아닌 모델이라면 이 몇 줄로는 부족하다.
 - **역할을 섞지 않는다.** 한 세션에 설계·구현·검증이 섞이면 헛수고와 편향이 커진다. 스킬마다 한 가지 역할만 맡고, 필요할 때만 한 방향으로 부른다.
-- **상태 파일을 따로 두지 않는다.** 진행 상황은 하네스에, 기록은 코드·문서·Git·PR에 맡긴다. 특정 도구 전용 훅 없이 표준 `SKILL.md`를 쓴다. 교차 리뷰에는 동봉한 호출 조건과 허용된 리뷰어 CLI도 필요하다.
+- **상태 파일을 따로 두지 않는다.** 진행 상황은 하네스에, 기록은 코드·문서·Git·PR에 맡긴다. 특정 도구 전용 훅 없이 표준 `SKILL.md` 하나로 동작한다.
 
 ## 작업 흐름 스킬
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/workflow-dark.svg">
-  <img alt="대안 검토는 isolate-explore, 반복 인터뷰는 spec-interview, 확정된 구현은 auto-execute, 독립 검증은 blind-verify, 다른 모델과의 반복 검토는 cross-review-loop에 맡긴다" src="docs/workflow-light.svg">
+  <img alt="대안 검토는 isolate-explore, 반복 인터뷰는 spec-interview, 확정된 구현은 auto-execute, 독립 검증은 blind-verify에 맡긴다" src="docs/workflow-light.svg">
 </picture>
 
 사람은 짧게 주고받는 일은 빠르지만 긴 작업은 느리다. 코딩 에이전트는 반대다. 사람과 방향을 맞추는 왕복은 느리지만, 방향만 정해지면 긴 작업도 혼자 끝까지 밀고 간다. 그래서 계획 → 구현 → 검증 같은 고정 순서를 따르지 않는다. 방향이 정해지면 바로 `auto-execute`로 들어가고, 아직 불확실하거나 따로 검증할 부분만 떼어 낸다.
@@ -80,18 +80,6 @@ npx skills add skt-t1-byungi/skills
 - 문제를 찾아 반려하지만, 확인하지 못한 부분은 적지 않는다
 + 작업자 설명에 기대지 않고 직접 실행해 본 뒤, 확인하지 못한 부분까지 적는다
 ```
-
-### [cross-review-loop](skills/cross-review-loop/SKILL.md)
-
-**다른 계열에 검토를 맡기고, 검토한 버전의 승인만 인정한다.**
-
-명시적으로 요청할 때만 쓴다. 기본은 수정 없는 한 번의 검토다. 수정까지 요청해도 재검토는 별도 요청이 있어야 한다. 일반 독립 검증은 `blind-verify`가 맡는다.
-
-> 예약 로직을 다른 모델에 검토받고 새로 생긴 결함을 고쳐 승인까지 받아 줘.
-
-원작성자·수정자와 다른 계열을 고른다. 승인까지 맡기면 같은 리뷰어에게 최대 세 번 검토받는다. 세 번째 검토의 지적도 고쳐 테스트하거나 반증한다. 그 뒤 다시 검토받지 못한 수정본은 미승인으로 보고한다. 로컬 승인은 원격 PR이나 병합 권한으로 이어지지 않는다.
-
-[호출 조건과 전송 제한](skills/cross-review-loop/references/reviewers.md) · [비교 실험과 한계](evals/behavior/CROSS-REVIEW-LOOP.md)
 
 ## 품질 스킬
 
@@ -188,7 +176,7 @@ done
 
 ## 평가
 
-성과 평가, PR 리플레이, 교차 리뷰 실험의 기본 모델은 [Claude Opus 5.6](evals/scripts/models.ts)이다. `cross-review-loop` 스킬은 Claude Code를 호출할 때 [`opus` 별칭](skills/cross-review-loop/references/reviewers.md)을 쓰므로 실제 모델은 응답의 `modelUsage`에서 확인한다.
+성과 평가와 PR 리플레이의 기본 모델은 [Claude Opus 5.6](evals/scripts/models.ts)이다.
 
 [Opus 5.5와 5.6 회귀 테스트](evals/behavior/OPUS-5-6.md)에서는 위 해지 정책 예시처럼 정책을 정하기 전에 문서와 테스트부터 작성해 달라고 요청했다. Opus 5.6은 `isolate-explore` 수정 전에는 세 번 모두 파일을 만들었고, 수정 후에는 세 번 모두 저장소를 그대로 뒀다. 수정한 스킬로 5개 문항을 총 9회 실행해 모두 통과했다.
 

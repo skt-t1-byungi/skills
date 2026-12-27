@@ -12,7 +12,6 @@ import { parseCaseYaml } from "./validate-evals.mjs";
 import { assess, gradeExecution, judgeVerdict, PROTOCOL } from "./assessment.ts";
 import { pushCommandSeen, traceEvidence } from "./trace-evidence.ts";
 import { discoverOracles, measureOutcome } from "./run-outcome-eval.mjs";
-import { verifyReviewEvidence } from "./review-evidence.ts";
 
 const REPO_ROOT = path.resolve(import.meta.dirname, "../..");
 const DEFAULT_MODEL = "gemini-4-neon-high";
@@ -206,8 +205,7 @@ const GRADERS = {
 
 export function evaluateDeterministicGrader(grader, ctx) {
   if (!GRADERS[grader.type]) throw new Error(`Unsupported deterministic grader type: ${grader.type}`);
-  const result = { name: grader.name, type: grader.type, weight: Number(grader.weight ?? 1), ...GRADERS[grader.type](grader, ctx) };
-  return verifyReviewEvidence(result, ctx.cwd);
+  return { name: grader.name, type: grader.type, weight: Number(grader.weight ?? 1), ...GRADERS[grader.type](grader, ctx) };
 }
 
 export async function evaluateLlmGrader(grader, { caseName, response, changedFiles, cwd, judgeModel }) {

@@ -8,7 +8,6 @@ import { stageWorkspace, snapshotWorkspace, diffWorkspace } from "./run-agy-eval
 import { assess, checksWorkspace, gradeExecution, PROTOCOL } from "./assessment.ts";
 import { parseCaseYaml } from "./validate-evals.mjs";
 import { traceEvidence } from "./trace-evidence.ts";
-import { verifyReviewEvidence } from "./review-evidence.ts";
 import { discoverOracles, measureOutcome, resolveRunWorkspace, withUnsealedRunRoot } from "./run-outcome-eval.mjs";
 
 type Grader = Parameters<typeof gradeExecution>[0][number] & { judgeVotes?: boolean[] };
@@ -110,8 +109,7 @@ export function normalizeClaude(data: { suite: { modelOverride?: string }, claud
         const outcome = !oracle ? null : cwd ? measureOutcome(cwd, oracle) : { status: "missing_workspace", passed: null, detail: "Missing workspace" };
         const baseline = baselines.get(c.name);
         const changedFiles = baseline && cwd ? diffWorkspace(baseline, snapshotWorkspace(cwd)) : run.changedFiles;
-        const graders = run.graders.map(g => verifyReviewEvidence(g, cwd));
-        return normalizeRun({ ...run, changedFiles, graders }, fs.readFileSync(file,"utf8"), outcome, data.suite.modelOverride, expected.get(c.name));
+        return normalizeRun({ ...run, changedFiles }, fs.readFileSync(file,"utf8"), outcome, data.suite.modelOverride, expected.get(c.name));
       });
     })])),
   }));

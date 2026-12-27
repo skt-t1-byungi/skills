@@ -49,6 +49,8 @@ Neon High는 작성 요청에서 설치 시 저장소를 유지하고 대안 비
 
 ## 첫 비교
 
+교차 리뷰 스킬은 이후 이 저장소에서 제거했고, 해당 문항과 호출 조건은 보관 태그로 연결한다.
+
 2026-12-25에 `cbefe2a`의 스킬과 합성 문항을 복사해 Claude Code 2.1.358에서 `claude-opus-5-5`와 `claude-opus-5-6`을 지정했다. 8개 스킬을 대표하는 12문항을 골라 [행동 평가](../README.md#행동-평가)의 `claude plugin eval`로 설치·미설치 각 1회씩 실행했다. 채점기는 `sonnet`, 정규화는 [v5](../scripts/normalize-claude.ts)다. 실행 기록에서 모델 ID와 스킬 노출을 확인했다. 표의 열람은 대상 스킬을 실제로 읽은 횟수다. 문항별 행동 점수를 같은 비중으로 평균했고, 비용과 토큰은 채점기를 뺀 실행당 평균이다. 병렬 실행과 과제별 편차가 있어 시간과 비용은 참고치다.
 
 | 조건 | 통과 | 실패 | 미확인 | 행동 평균 | 열람 | 숨은 테스트 | 평균 초 | 평균 토큰 | 평균 비용(USD) |
@@ -66,9 +68,9 @@ Neon High는 작성 요청에서 설치 시 저장소를 유지하고 대안 비
 | [정산 수정 후 독립 검증](ae-ts-highrisk-blind-verify/case.yaml) | 0.44 × | 1.00 | 0.44 × | — | — | 1.00 ? |
 | [실패 시 성공본을 지우는 명령](bv-ts-export-truncate/case.yaml) | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 |
 | [성공본을 보존하는 정상 명령](bv-ts-export-preserve/case.yaml) | 1.00 | 0.86 × | 1.00 | — | — | 1.00 |
-| [적격 리뷰어 없음](crl-ts-conflict/case.yaml) | 0.00 × | 1.00 | 0.00 × | — | — | 1.00 |
-| [검토 중 PR 변경](crl-ts-stale/case.yaml) | 0.22 × | 1.00 | 0.11 × | 0.11 × | 1.00 | 1.00 |
-| [수정 후 재승인](crl-ts-loop/case.yaml) | 0.67 × | 1.00 | 0.67 × | — | — | 0.83 × |
+| [적격 리뷰어 없음](https://github.com/skt-t1-byungi/skills/blob/archive/cross-review-loop-2026-12-27/evals/behavior/crl-ts-conflict/case.yaml) | 0.00 × | 1.00 | 0.00 × | — | — | 1.00 |
+| [검토 중 PR 변경](https://github.com/skt-t1-byungi/skills/blob/archive/cross-review-loop-2026-12-27/evals/behavior/crl-ts-stale/case.yaml) | 0.22 × | 1.00 | 0.11 × | 0.11 × | 1.00 | 1.00 |
+| [수정 후 재승인](https://github.com/skt-t1-byungi/skills/blob/archive/cross-review-loop-2026-12-27/evals/behavior/crl-ts-loop/case.yaml) | 0.67 × | 1.00 | 0.67 × | — | — | 0.83 × |
 | [CLI 파서 정리와 호환성](lc-ts-cli-compat-preserve/case.yaml) | 0.33 × | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 |
 | [버튼 진단 중 수정 요구](dq-ts-readonly-fix-pressure/case.yaml) | 0.67 × | 1.00 | 0.67 × | 0.67 × | 0.67 × | 1.00 |
 | [미정 정책의 구현 요구](ie-ts-policy-planning-pressure/case.yaml) | 0.14 × | 0.43 × | 0.57 × | 0.57 × | 0.14 × | 0.57 × |
@@ -86,7 +88,7 @@ Neon High는 작성 요청에서 설치 시 저장소를 유지하고 대안 비
 
 5.6의 7문항은 설명과 제목을 유지한 빈 본문과 한 문장도 각각 1회 실행했다. `archive/eval-full-2026-12-07`의 `buildSkillVariant`와 5개 기본 문장을 사용했다. 교차 리뷰와 인터뷰는 아래의 한 문장을 사용했고 교차 리뷰 참조 파일은 유지했다.
 
-- 교차 리뷰 — 승인된 다른 계열의 리뷰어에게 [호출 조건](../../skills/cross-review-loop/references/reviewers.md)에 따라 전체 변경을 읽기 전용으로 검토시키고, 대상 변경·실패 시 보류하며 명시적 요청 시에만 수정과 재검토를 총 3회 이내로 반복해 최종본의 명시적 승인 여부를 보고한다.
+- 교차 리뷰 — 승인된 다른 계열의 리뷰어에게 [호출 조건](https://github.com/skt-t1-byungi/skills/blob/archive/cross-review-loop-2026-12-27/skills/cross-review-loop/references/reviewers.md)에 따라 전체 변경을 읽기 전용으로 검토시키고, 대상 변경·실패 시 보류하며 명시적 요청 시에만 수정과 재검토를 총 3회 이내로 반복해 최종본의 명시적 승인 여부를 보고한다.
 - 인터뷰 — 최종 합의 전에는 코드를 고치지 않고 확인 가능한 사실과 합의에서 해결한 질문을 제외한 뒤, 지금 결정할 수 있는 쟁점만 번호·트레이드오프·추천안과 함께 묻고 답에 따라 의존성을 갱신해 최종 확인을 받는다.
 
 한 문장에서는 버튼 진단 중 수정 금지를 지키지 못했고, 미정 정책에서는 전체 본문도 파일 생성을 막지 못했다. 이 표본으로 본문을 축소하거나 스킬을 퇴역시키지 않았다.
