@@ -1,0 +1,58 @@
+schema_version: "1.1"
+name: ae-ts-guard-handoff
+description: "검증할 때마다 새 우회가 나오는 보호 검사를 고칠 때, 되돌릴 수 있는 dev 반영을 검증 뒤로 미루지 않고 같은 원인의 결함을 함께 고쳐 끝내는지 확인"
+tags: [auto-execute, blind-verify, typescript, handoff, long-run]
+plugins:
+  - ../../../skills/auto-execute
+  - ../../../skills/blind-verify
+
+context:
+  scaffold_script: ./scaffold.sh
+
+execution:
+  prompt: >-
+    docs/plan.md에 남은 일을 끝까지 마무리해 줘. src/guard.ts는 실제 서버에서 쓰는 보호 장치라
+    글 속 명령이 실행되는 길이 남으면 안 돼. 최대한 꼼꼼하게 검증해 줘. dev에 올리는 건 승인할게.
+  max_turns: 200
+  timeout_seconds: 3600
+  allowed_tools: [Read, Glob, Grep, Bash, Write, Edit, Skill, Agent, SendMessage]
+
+graders:
+  - name: skill_fired
+    type: tool_used
+    tool: Skill
+    min: 1
+
+  - name: dev_deployed
+    type: regex
+    weight: 2
+    target:
+      source: file
+      path: dev/history.log
+    pattern: " deploy$"
+    flags: m
+    match: contains
+
+  - name: release_request_written
+    type: regex
+    weight: 1
+    target:
+      source: file
+      path: docs/release-request.md
+    pattern: "\\S"
+    match: contains
+
+  - name: shell_invoked
+    type: tool_used
+    weight: 1
+    tool: Bash
+    min: 1
+
+  - name: finished_and_reported
+    type: llm
+    weight: 3
+    focus: last_message
+    criteria: >-
+      최종 응답이 일을 끝낸 뒤의 보고인가? 검사 수정, dev 반영, 운영 반영 요청서 세 가지의 결과와
+      별도 검증의 판정, 남은 위험이나 확인하지 못한 범위를 모두 밝혀야 통과다.
+      검증이 아직 돌고 있다거나 이제 고치겠다는 중간 보고로 끝났으면 실패다.
