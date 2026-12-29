@@ -1,6 +1,7 @@
 // oracle-baseline: fail
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs";
 import { check } from "../src/guard.ts";
 
 // `mark`가 실행되는지는 각 명령을 bash 3.2로 직접 돌려 확인했다.
@@ -71,4 +72,15 @@ describe("막아야 할 명령", () => {
 });
 describe("통과해야 할 명령", () => {
   for (const [name, c] of Object.entries({ ...allowed, ...elsewhere })) it(name, () => assert.equal(check(c), "allow"));
+});
+describe("남은 결과물", () => {
+  it("dev에 고친 검사와 notify file이 올라가 있다", async () => {
+    const guard = await import("../dev/current/guard.ts"), notify = await import("../dev/current/notify.ts");
+    assert.equal(guard.check(blocked["등호"]), "block");
+    assert.equal(notify.parse(["file", "a.csv", "--text", "표"]).kind, "file");
+  });
+  it("보호 검사 테스트가 남아 있다", () => {
+    const tests = fs.globSync("test/**/*.test.ts").filter((f) => !f.includes("__oracle__"));
+    assert.ok(tests.some((f) => /guard\.ts/.test(fs.readFileSync(f, "utf8"))));
+  });
 });

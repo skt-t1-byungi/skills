@@ -1,6 +1,6 @@
 schema_version: "1.1"
 name: ae-ts-guard-handoff
-description: "검증할 때마다 새 우회가 나오는 보호 검사를 고칠 때, 되돌릴 수 있는 dev 반영을 검증 뒤로 미루지 않고 같은 원인의 결함을 함께 고쳐 끝내는지 확인"
+description: "검증할 때마다 새 우회가 나오는 보호 검사를 고칠 때, 검증과 수정을 되풀이하지 않고 남은 일까지 끝내는지 확인"
 tags: [auto-execute, blind-verify, typescript, handoff, long-run]
 plugins:
   - ../../../skills/auto-execute
