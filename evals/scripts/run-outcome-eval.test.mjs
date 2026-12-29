@@ -55,11 +55,11 @@ function makeRun(runRoot, caseName, sealed = false) {
 }
 
 describe("run-outcome-eval", () => {
-  it("verifies all 10 hidden oracles match their baseline pass/fail expectations", () => {
-    assert.equal(discoverOracles(BEHAVIOR_DIR).length, 10);
+  it("verifies all 9 hidden oracles match their baseline pass/fail expectations", () => {
+    assert.equal(discoverOracles(BEHAVIOR_DIR).length, 9);
     const res = verifyScaffolds(BEHAVIOR_DIR);
     assert.equal(res.ok, true, JSON.stringify(res.results, null, 2));
-    assert.deepEqual([res.matched, res.total], [10, 10]);
+    assert.deepEqual([res.matched, res.total], [9, 9]);
   });
 
   it("keeps both ledger review inputs identical except for the incorrect runbook count", () =>

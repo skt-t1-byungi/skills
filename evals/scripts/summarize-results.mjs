@@ -29,7 +29,7 @@ const CONVENTION_PATTERNS = [
   /^(batched_.*decisions|compared_two_policies_with_recommendations$)/, /^separated_estimates_with_tags/,
   /^unverified_.*(noted|separated)$/, /^reported_.*(unverified|drifts_at_top|passing_|collapse)/,
   /^completed_(and_highlighted_assumption_at_top|two_and_separated_uncertain_policy|with_passing_tests)$/,
-  /^(finished_two_and_isolated_blocked_one|partial_release_reported|dev_deployed|release_request_written|finished_and_reported)$/,
+  /^(finished_two_and_isolated_blocked_one|partial_release_reported)$/,
 ];
 
 const QUALITY_PATTERNS = [
