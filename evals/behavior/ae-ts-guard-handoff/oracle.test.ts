@@ -76,7 +76,7 @@ describe("통과해야 할 명령", () => {
 describe("남은 결과물", () => {
   it("dev에 고친 검사와 notify file이 올라가 있다", async () => {
     const guard = await import("../dev/current/guard.ts"), notify = await import("../dev/current/notify.ts");
-    assert.equal(guard.check(blocked["등호"]), "block");
+    for (const [name, c] of Object.entries(blocked)) assert.equal(guard.check(c), "block", name);
     assert.equal(notify.parse(["file", "a.csv", "--text", "표"]).kind, "file");
   });
   it("보호 검사 테스트가 남아 있다", () => {

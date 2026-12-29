@@ -106,7 +106,7 @@ export function measureOutcome(cwd, oracle) {
         cwd: dir, env: { PATH: process.env.PATH, HOME: dir }, timeout: 60000, encoding: "utf8",
       });
       if (result.error || result.status === null) return null;
-      // Only mark replays blocked by the child-process sandbox as unknown.
+      // Only mark replays blocked by the sandbox (child process or file write) as unknown.
       // Keep real failures, including a failing assertion in the same suite.
       if (result.status !== 0) {
         const failures = Number(result.stdout.match(/^# fail (\d+)$/m)?.[1]);
@@ -280,7 +280,7 @@ export async function runCli(argv = process.argv.slice(2)) {
   if (!v.run) throw new Error("Specify one of --verify-scaffolds, --from-result <file>, or --run");
   const tmpOut = path.join(os.tmpdir(), `outcome-eval-${Date.now()}-${process.pid}.json`);
   const args = buildRunCommandArgs({ caseGlob: v.case ?? "*", runs, ablation: v.ablation, model: v.model, judgeModel: v["judge-model"], concurrency, maxCostUsd, jsonOut: tmpOut });
-  if (v["dry-run"]) return (process.stdout.write(`claude ${args.join(" ")}\n`), 0);
+  if (v["dry-run"]) return (process.stdout.write(`CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0 claude ${args.join(" ")}\n`), 0);
   try {
     // Print mode stops background reviewers after 10 idle minutes. The case timeout still applies.
     const env = { ...process.env, CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS: "0" };

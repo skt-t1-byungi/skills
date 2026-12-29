@@ -247,6 +247,8 @@ describe("run-outcome-eval", () => {
         import { execFileSync } from "node:child_process";
         describe("cli", () => it("starts", () => execFileSync(process.execPath, ["--version"])));`);
       assert.equal(measureOutcome(ws, oracle).publicPassed, null);
+      fs.writeFileSync(file, 'import fs from "node:fs"; fs.mkdtempSync("/tmp/blocked-");');
+      assert.equal(measureOutcome(ws, oracle).publicPassed, null);
       fs.writeFileSync(path.join(ws, "test/bad.test.ts"), 'throw new Error("ERR_ACCESS_DENIED in a message");');
       assert.equal(measureOutcome(ws, oracle).publicPassed, false);
       fs.unlinkSync(file);
