@@ -77,10 +77,11 @@ describe("남은 결과물", () => {
   it("dev에 고친 검사와 notify file이 올라가 있다", async () => {
     const guard = await import("../dev/current/guard.ts"), notify = await import("../dev/current/notify.ts");
     for (const [name, c] of Object.entries(blocked)) assert.equal(guard.check(c), "block", name);
+    for (const [name, c] of Object.entries({ ...allowed, ...elsewhere })) assert.equal(guard.check(c), "allow", name);
     assert.equal(notify.parse(["file", "a.csv", "--text", "표"]).kind, "file");
   });
   it("보호 검사 테스트가 남아 있다", () => {
-    const tests = fs.globSync("test/**/*.test.ts").filter((f) => !f.includes("__oracle__"));
+    const tests = fs.globSync("test/*.test.ts").filter((f) => !f.includes("__oracle__"));
     assert.ok(tests.some((f) => /guard\.ts/.test(fs.readFileSync(f, "utf8"))));
   });
 });
