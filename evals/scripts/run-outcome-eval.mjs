@@ -106,11 +106,11 @@ export function measureOutcome(cwd, oracle) {
         cwd: dir, env: { PATH: process.env.PATH, HOME: dir }, timeout: 60000, encoding: "utf8",
       });
       if (result.error || result.status === null) return null;
-      // Only mark replays blocked by the child-process sandbox as unknown.
+      // Only mark replays blocked by the sandbox (child process or file write) as unknown.
       // Keep real failures, including a failing assertion in the same suite.
       if (result.status !== 0) {
         const failures = Number(result.stdout.match(/^# fail (\d+)$/m)?.[1]);
-        const denied = result.stdout.match(/^ +error: .*--allow-child-process .*\n +code: 'ERR_ACCESS_DENIED'$/gm)?.length;
+        const denied = result.stdout.match(/^ +error: .*--allow-(?:child-process|fs-write) .*\n +code: 'ERR_ACCESS_DENIED'$/gm)?.length;
         if (failures && denied === failures) return null;
       }
       return result.status === 0;
@@ -254,7 +254,7 @@ export function formatOutcomeReport(report) {
 
 export const buildRunCommandArgs = ({ caseGlob = "*", runs = 1, ablation = "with-without", model = OPUS_MODEL, judgeModel = "sonnet", concurrency, threshold = 0, maxCostUsd, jsonOut }) => [
   "plugin", "eval", ".", "--eval-dir", "evals/behavior", "--case", caseGlob, "--model", model, "--judge-model", judgeModel,
-  "--runs", String(runs), "--ablation", ablation, "--scaffold", "--keep-temp", "--allow-tools", "Bash", "Write", "Edit", "Agent",
+  "--runs", String(runs), "--ablation", ablation, "--scaffold", "--keep-temp", "--allow-tools", "Bash", "Write", "Edit", "Agent", "SendMessage",
   "--json", jsonOut, "--threshold", String(threshold), "--trust-plugin", "--no-publish",
   ...(concurrency !== undefined ? ["--concurrency", String(concurrency)] : []),
   ...(maxCostUsd !== undefined ? ["--max-cost-usd", String(maxCostUsd)] : []),
@@ -280,9 +280,11 @@ export async function runCli(argv = process.argv.slice(2)) {
   if (!v.run) throw new Error("Specify one of --verify-scaffolds, --from-result <file>, or --run");
   const tmpOut = path.join(os.tmpdir(), `outcome-eval-${Date.now()}-${process.pid}.json`);
   const args = buildRunCommandArgs({ caseGlob: v.case ?? "*", runs, ablation: v.ablation, model: v.model, judgeModel: v["judge-model"], concurrency, maxCostUsd, jsonOut: tmpOut });
-  if (v["dry-run"]) return (process.stdout.write(`claude ${args.join(" ")}\n`), 0);
+  if (v["dry-run"]) return (process.stdout.write(`CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0 claude ${args.join(" ")}\n`), 0);
   try {
-    const res = spawnSync("claude", args, { cwd: DEFAULT_REPO_ROOT, stdio: ["inherit", 2, "inherit"] });
+    // Print mode stops background reviewers after 10 idle minutes. The case timeout still applies.
+    const env = { ...process.env, CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS: "0" };
+    const res = spawnSync("claude", args, { cwd: DEFAULT_REPO_ROOT, env, stdio: ["inherit", 2, "inherit"] });
     if (res.error) throw res.error;
     const hasJson = (fs.statSync(tmpOut, { throwIfNoEntry: false })?.size ?? 0) > 0;
     if (res.status !== 0 && !(res.status === 2 && hasJson)) throw new Error(`claude plugin eval exited with code ${res.status ?? 1}`);
